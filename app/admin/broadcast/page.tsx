@@ -133,6 +133,7 @@ export default function BroadcastPage() {
   const [error, setError]         = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [copied, setCopied]       = useState(false)
+  const [userCount, setUserCount] = useState<number | null>(null)
 
   // stats derived from history
   const totalSent      = history.filter(b => b.status === "sent").length
@@ -172,7 +173,41 @@ export default function BroadcastPage() {
     setLoadingHistory(false)
   }, [])
 
-  useEffect(() => { fetchHistory() }, [fetchHistory])
+  // fetch real user count from Supabase
+  const fetchUserCount = useCallback(async () => {
+    const { count, error: err } = await supabase
+      .from("broadcasts")
+      .select("id", { count: "exact", head: true })
+    // broadcasts table doesn't hold users — try channels as proxy
+    // actual user count: count distinct user_ids from any table
+    const { count: videoUserCount } = await supabase
+      .from("videos")
+      .select("user_id", { count: "exact", head: true })
+
+    // Use auth admin API via RPC if available, else count distinct users from videos+channels
+    const { data: rpcData } = await supabase.rpc("get_user_count").maybeSingle()
+    if (rpcData && typeof rpcData === "number") {
+      setUserCount(rpcData)
+      return
+    }
+    // Fallback: count distinct user_ids across all owned rows (channels + videos)
+    const { data: chanData } = await supabase
+      .from("channels")
+      .select("user_id")
+    const { data: vidData } = await supabase
+      .from("videos")
+      .select("user_id")
+    const unique = new Set([
+      ...(chanData ?? []).map((r: { user_id: string }) => r.user_id),
+      ...(vidData ?? []).map((r: { user_id: string }) => r.user_id),
+    ])
+    setUserCount(unique.size)
+  }, [])
+
+  useEffect(() => {
+    fetchHistory()
+    fetchUserCount()
+  }, [fetchHistory, fetchUserCount])
 
   // inline button helpers
   const addBtn = () =>
@@ -244,7 +279,7 @@ export default function BroadcastPage() {
       target_type:  broadcastType,
       target_users: broadcastType === "specific" ? selectedUsers : [],
       status:       scheduleEnabled && scheduledAt ? "scheduled" : "sent",
-      sent_count:   broadcastType === "all" ? 12453 : selectedUsers.length,
+      sent_count:   broadcastType === "all" ? (userCount ?? 0) : selectedUsers.length,
       failed_count: 0,
       scheduled_at: scheduleEnabled && scheduledAt ? new Date(scheduledAt).toISOString() : null,
       sent_at:      scheduleEnabled ? null : new Date().toISOString(),
@@ -299,8 +334,17 @@ export default function BroadcastPage() {
             >
               <div className="grid grid-cols-2 gap-2">
                 {([
-                  { type: "all",      label: "All Users",      sub: "12,453 users",   icon: Users },
-                  { type: "specific", label: "Specific Users", sub: "Select users",   icon: User  },
+                  {
+                    type: "all",
+                    label: "All Users",
+                    sub: userCount === null
+                      ? "Loading..."
+                      : userCount === 0
+                        ? "No users yet"
+                        : `${userCount.toLocaleString()} user${userCount === 1 ? "" : "s"}`,
+                    icon: Users,
+                  },
+                  { type: "specific", label: "Specific Users", sub: "Select users", icon: User },
                 ] as const).map(item => (
                   <motion.button
                     key={item.type}
