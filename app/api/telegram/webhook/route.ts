@@ -490,29 +490,28 @@ export async function POST(req: Request) {
 
           // Each file in the response gets its own message
           for (const file of result.list) {
-            const caption = buildTeraboxMessage(file, teraUrl)
+            const caption = buildTeraboxMessage(file)
 
-            const buttons: { text: string; url: string }[][] = []
+            // Only 2 buttons: Watch (opens mini-app stream page) + Download
+            const keyboard: { text: string; url: string }[][] = []
 
-            // Stream quality rows sorted low → high, max 3 per row
-            const streamEntries = Object.entries(file.fast_stream_url ?? {})
-              .sort(([a], [b]) => parseInt(a) - parseInt(b))
-            if (streamEntries.length > 0) {
-              const streamBtns = streamEntries.map(([q, u]) => ({ text: `▶ Watch ${q}`, url: u }))
-              for (let i = 0; i < streamBtns.length; i += 3) {
-                buttons.push(streamBtns.slice(i, i + 3))
-              }
+            // Watch — best available m3u8 quality, played in mini-app /watch/stream
+            const streamUrl = getBestStreamUrl(file.fast_stream_url ?? {})
+            if (streamUrl && config.mini_app_url) {
+              const base = config.mini_app_url.replace(/\/$/, "")
+              const dlParam = file.normal_dlink
+                ? `&dl=${encodeURIComponent(file.normal_dlink)}`
+                : ""
+              const watchPage = `${base}/watch/stream?url=${encodeURIComponent(streamUrl)}&title=${encodeURIComponent(file.name)}${dlParam}`
+              keyboard.push([{ text: "Watch", url: watchPage }])
             }
 
-            // Download row
-            const dlRow: { text: string; url: string }[] = []
-            if (file.normal_dlink) dlRow.push({ text: "⬇ Download", url: file.normal_dlink })
-            if (file.zip_dlink && file.zip_dlink !== file.normal_dlink) {
-              dlRow.push({ text: "Download ZIP", url: file.zip_dlink })
+            // Download — direct link
+            if (file.normal_dlink) {
+              keyboard.push([{ text: "Download", url: file.normal_dlink }])
             }
-            if (dlRow.length > 0) buttons.push(dlRow)
 
-            const replyMarkup = buttons.length > 0 ? { inline_keyboard: buttons } : undefined
+            const replyMarkup = keyboard.length > 0 ? { inline_keyboard: keyboard } : undefined
 
             if (file.thumbnail) {
               await sendPhoto(config.token, chatId, file.thumbnail, caption, { reply_markup: replyMarkup })
