@@ -1,9 +1,10 @@
 import { createClient } from "@supabase/supabase-js"
 import {
   isTeraboxUrl,
-  extractTeraboxUrl,
+  extractAllTeraboxUrls,
   resolveTeraboxLink,
   buildTeraboxMessage,
+  getBestStreamUrl,
 } from "@/lib/terabox"
 
 // ── types ────────────────────────────────────────────────────────────────────

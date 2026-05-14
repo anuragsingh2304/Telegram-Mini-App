@@ -1,32 +1,9 @@
 // ── Terabox API client via xAPIverse ─────────────────────────────────────────
-// Docs: https://xapiverse.com — converts Terabox share links into streamable
-// and downloadable direct links.
+// All Terabox mirror domains share one universal path pattern: /s/<token>
+// Detection is path-first — no domain list required.
 
-export const TERABOX_API_URL = "https://xapiverse.com/api/terabox-pro"
-export const TERABOX_API_KEY = "sk_d90a0523e5a7209c00ee8da2fec3730e"
-
-// Domains that are valid Terabox share links (all known mirrors)
-export const TERABOX_DOMAINS = [
-  "terabox.com",
-  "1024terabox.com",
-  "freeterabox.com",
-  "4funbox.com",
-  "teraboxlink.com",
-  "teraboxlinke.com",   // extra-e mirror
-  "terabox.fun",
-  "mirrobox.com",
-  "nephobox.com",
-  "momerybox.com",
-  "tibibox.com",
-  "terasharelink.com",
-  "terafileshare.com",
-  "terabox.app",
-  "1024tera.com",
-  "gibibox.com",
-  "quatrevingtdixhuit.fr",
-  "teraboxlinky.com",
-  "teraboxshare.com",
-]
+const TERABOX_API_URL = "https://xapiverse.com/api/terabox-pro"
+const TERABOX_API_KEY = "sk_d90a0523e5a7209c00ee8da2fec3730e"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface TeraboxFile {
@@ -51,49 +28,48 @@ export interface TeraboxApiResponse {
   total_files: number
   folder_zip_dlink: string
   list: TeraboxFile[]
-  message?: string // present on error
+  message?: string
 }
 
-// ── Match a parsed hostname against our known domain list ─────────────────────
-function isTeraboxHostname(rawHostname: string): boolean {
-  const hostname = rawHostname.toLowerCase().replace(/^www\./, "")
-  // 1. Exact match or subdomain match  e.g. "terabox.com" or "dl.terabox.com"
-  if (TERABOX_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`))) return true
-  // 2. Fallback: hostname contains "terabox" keyword (catches new mirrors like
-  //    "teraboxlinke.com", "teraboxapp.com", "teraboxlink.net", etc.)
-  if (hostname.includes("terabox")) return true
-  return false
-}
+// ── Universal detection: ANY URL with /s/<token> path is a Terabox share link ─
+// This covers all 50+ mirror domains without needing a domain list.
+// Pattern: https://<any-host>/s/<alphanumeric-token>
+const TERABOX_URL_RE = /https?:\/\/[^\s/]+\/s\/[A-Za-z0-9_-]{6,}/gi
 
-// ── Detect if a text string contains any Terabox URL ─────────────────────────
-export function isTeraboxUrl(text: string): boolean {
+function isSingleTeraboxUrl(raw: string): boolean {
   try {
-    const urlRegex = /https?:\/\/[^\s]+/gi
-    const matches = text.match(urlRegex) ?? []
-    return matches.some((raw) => {
-      try { return isTeraboxHostname(new URL(raw).hostname) } catch { return false }
-    })
+    const { pathname, hostname } = new URL(raw)
+    // Primary: /s/ share path (universal across all mirrors)
+    if (/^\/s\/[A-Za-z0-9_-]{6,}/.test(pathname)) return true
+    // Secondary: hostname contains "terabox" (catches any domain we missed)
+    if (hostname.toLowerCase().includes("terabox")) return true
+    return false
   } catch {
     return false
   }
 }
 
-// ── Extract first Terabox URL from a text string ──────────────────────────────
-export function extractTeraboxUrl(text: string): string | null {
-  try {
-    const urlRegex = /https?:\/\/[^\s]+/gi
-    const matches = text.match(urlRegex) ?? []
-    return (
-      matches.find((raw) => {
-        try { return isTeraboxHostname(new URL(raw).hostname) } catch { return false }
-      }) ?? null
-    )
-  } catch {
-    return null
-  }
+// ── Detect if text contains any Terabox share URL ────────────────────────────
+export function isTeraboxUrl(text: string): boolean {
+  const matches = text.match(/https?:\/\/[^\s]+/gi) ?? []
+  return matches.some(isSingleTeraboxUrl)
 }
 
-// ── Call the xAPIverse Terabox API ────────────────────────────────────────────
+// ── Extract the first Terabox URL from text ───────────────────────────────────
+export function extractTeraboxUrl(text: string): string | null {
+  const matches = text.match(/https?:\/\/[^\s]+/gi) ?? []
+  return matches.find(isSingleTeraboxUrl) ?? null
+}
+
+// ── Extract ALL unique Terabox URLs from text ─────────────────────────────────
+// Handles messages with 50+ links — deduplicates by URL string.
+export function extractAllTeraboxUrls(text: string): string[] {
+  const matches = text.match(/https?:\/\/[^\s]+/gi) ?? []
+  const filtered = matches.filter(isSingleTeraboxUrl)
+  return [...new Set(filtered)]
+}
+
+// ── Call the xAPIverse Terabox Pro API ────────────────────────────────────────
 export async function resolveTeraboxLink(url: string): Promise<TeraboxApiResponse> {
   const res = await fetch(TERABOX_API_URL, {
     method: "POST",
@@ -105,43 +81,48 @@ export async function resolveTeraboxLink(url: string): Promise<TeraboxApiRespons
   })
 
   if (!res.ok) {
-    throw new Error(`Terabox API HTTP error: ${res.status}`)
+    throw new Error(`Terabox API HTTP ${res.status}: ${res.statusText}`)
   }
 
   const data: TeraboxApiResponse = await res.json()
   return data
 }
 
-// ── Format file size to human-readable ───────────────────────────────────────
-export function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B"
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return `${(bytes / Math.pow(1024, i)).toFixed(2)} ${units[i]}`
-}
-
-// ── Build Telegram message text for a resolved Terabox file ──────────────────
-export function buildTeraboxMessage(file: TeraboxFile, originalUrl: string): string {
-  const typeIcon = file.type === "video" ? "🎬" : file.type === "audio" ? "🎵" : "📄"
-  const lines: string[] = []
-
-  lines.push(`${typeIcon} <b>${escapeHtml(file.name)}</b>`)
-  lines.push("")
-
-  if (file.size_formatted) lines.push(`📦 Size: <code>${file.size_formatted}</code>`)
-  if (file.type === "video") {
-    if (file.duration && file.duration !== "00:00") lines.push(`⏱ Duration: <code>${file.duration}</code>`)
-    if (file.quality) lines.push(`📺 Quality: <code>${file.quality}</code>`)
+// ── Pick best available stream URL ────────────────────────────────────────────
+// Prefer highest quality: 720p > 480p > 360p > first available
+export function getBestStreamUrl(streams: Record<string, string>): string | null {
+  if (!streams || Object.keys(streams).length === 0) return null
+  const priority = ["1080p", "720p", "480p", "360p"]
+  for (const q of priority) {
+    if (streams[q]) return streams[q]
   }
-  lines.push(`📂 Type: <code>${file.type}</code>`)
-
-  return lines.join("\n")
+  // Fallback: first entry by insertion order
+  const first = Object.values(streams)[0]
+  return first ?? null
 }
 
-// Escape HTML special chars for Telegram HTML parse mode
+// ── Escape HTML for Telegram HTML parse mode ──────────────────────────────────
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
+}
+
+// ── Build Telegram caption for a resolved Terabox file ───────────────────────
+export function buildTeraboxMessage(file: TeraboxFile): string {
+  const lines: string[] = []
+
+  lines.push(`<b>${escapeHtml(file.name)}</b>`)
+
+  if (file.size_formatted) lines.push(`Size: <code>${file.size_formatted}</code>`)
+
+  if (file.type === "video") {
+    if (file.duration && file.duration !== "00:00" && file.duration !== "0:00") {
+      lines.push(`Duration: <code>${file.duration}</code>`)
+    }
+    if (file.quality) lines.push(`Quality: <code>${file.quality}</code>`)
+  }
+
+  return lines.join("\n")
 }
