@@ -40,9 +40,11 @@ export interface Broadcast {
   target_type: 'all' | 'specific'
   target_users: string[]
   status: 'draft' | 'sent' | 'scheduled' | 'failed'
+  recurring: 'none' | 'daily' | 'weekly' | 'monthly'
   sent_count: number
   failed_count: number
   scheduled_at: string | null
+  scheduled_delete_at: string | null
   sent_at: string | null
   created_at: string
   user_id: string
