@@ -57,31 +57,54 @@ export function HlsPlayer({ src, title, poster }: HlsPlayerProps) {
 
     if (Hls.isSupported()) {
       const hls = new Hls({
-        enableWorker:      true,
-        lowLatencyMode:    false,
-        backBufferLength:  60,
-        maxBufferLength:   30,
-        maxMaxBufferLength: 60,
+        enableWorker:        true,
+        lowLatencyMode:      false,
+        backBufferLength:    30,
+        maxBufferLength:     20,
+        maxMaxBufferLength:  40,
+        xhrSetup: (xhr) => {
+          // Allow cross-origin m3u8 / segment requests
+          xhr.withCredentials = false
+        },
       })
       hlsRef.current = hls
       hls.loadSource(src)
       hls.attachMedia(video)
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         setLoading(false)
-        video.play().catch(() => {})
+        // Attempt autoplay — will silently fail on browsers that block it.
+        // User can then tap play manually.
+        video.play().catch(() => { /* autoplay blocked — user taps play */ })
       })
-      hls.on(Hls.Events.ERROR, (_e, data) => {
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        console.error("[v0] HLS error:", data.type, data.details, data.fatal)
         if (data.fatal) {
-          setError("Stream failed to load. The link may have expired.")
-          setLoading(false)
+          switch (data.type) {
+            case Hls.ErrorTypes.NETWORK_ERROR:
+              // Try to recover network errors
+              hls.startLoad()
+              break
+            case Hls.ErrorTypes.MEDIA_ERROR:
+              hls.recoverMediaError()
+              break
+            default:
+              setError("Stream failed to load. The link may have expired.")
+              setLoading(false)
+              break
+          }
         }
       })
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      // Safari native HLS
+      // Safari / iOS native HLS
       video.src = src
+      video.crossOrigin = "anonymous"
       video.addEventListener("loadedmetadata", () => {
         setLoading(false)
         video.play().catch(() => {})
+      }, { once: true })
+      video.addEventListener("error", () => {
+        setError("Stream failed to load. The link may have expired.")
+        setLoading(false)
       }, { once: true })
     } else {
       setError("HLS playback is not supported in this browser.")
@@ -192,6 +215,7 @@ export function HlsPlayer({ src, title, poster }: HlsPlayerProps) {
           poster={poster}
           playsInline
           preload="metadata"
+          crossOrigin="anonymous"
         />
 
         {/* ── Buffering / initial loading spinner ───────────────────────── */}

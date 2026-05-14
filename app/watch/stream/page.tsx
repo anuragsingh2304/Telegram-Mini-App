@@ -59,6 +59,27 @@ export default function WatchStreamPage() {
   const [error,   setError]     = useState<string | null>(null)
 
   useEffect(() => {
+    // ── Helper: resolve session ID from all possible sources ─────────────────
+    function resolveSessionId(): string | null {
+      // Source 1: Telegram WebApp initDataUnsafe (most reliable in Telegram WebView)
+      const tg = window.Telegram?.WebApp
+      if (tg?.initDataUnsafe?.start_param) {
+        return tg.initDataUnsafe.start_param
+      }
+
+      // Source 2: URL search params — ?startapp= or ?id= (browser / direct link)
+      const search = new URLSearchParams(window.location.search)
+      const fromSearch = search.get("startapp") ?? search.get("id")
+      if (fromSearch) return fromSearch
+
+      // Source 3: URL hash — Telegram sometimes passes #startapp=ID
+      const hash = window.location.hash.replace(/^#/, "")
+      const fromHash = new URLSearchParams(hash).get("startapp") ?? new URLSearchParams(hash).get("id")
+      if (fromHash) return fromHash
+
+      return null
+    }
+
     // ── 1. Init Telegram Mini App ─────────────────────────────────────────────
     const tg = window.Telegram?.WebApp
     if (tg) {
@@ -66,28 +87,17 @@ export default function WatchStreamPage() {
       tg.expand()
     }
 
-    // ── 2. Read start_param (the session ID passed via ?startapp=) ────────────
-    let sessionId: string | null = null
+    // ── 2. Resolve session ID ─────────────────────────────────────────────────
+    let sessionId = resolveSessionId()
 
-    // Primary: Telegram WebApp start_param
-    if (tg?.initDataUnsafe?.start_param) {
-      sessionId = tg.initDataUnsafe.start_param
-    }
-
-    // Fallback: read from URL query string (browser preview / direct link)
-    if (!sessionId) {
-      const params = new URLSearchParams(window.location.search)
-      sessionId = params.get("startapp") ?? params.get("id")
-    }
-
-    // ── Validate ID format ────────────────────────────────────────────────────
+    // ── Validate ID format (alphanumeric, 6-16 chars) ─────────────────────────
     if (!sessionId || !/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
       setError("No valid video ID found. Send a Terabox link to the bot and tap Watch.")
       setLoading(false)
       return
     }
 
-    // ── 3. Fetch session from API ─────────────────────────────────────────────
+    // ── 3. Fetch session data from API ────────────────────────────────────────
     fetch(`/api/video?id=${encodeURIComponent(sessionId)}`)
       .then(async (res) => {
         const json = await res.json()

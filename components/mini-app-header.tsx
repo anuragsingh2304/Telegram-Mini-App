@@ -4,6 +4,7 @@ import { motion } from "framer-motion"
 import { ArrowLeft, Search, Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
 import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
 
 interface MiniAppHeaderProps {
@@ -15,6 +16,8 @@ interface MiniAppHeaderProps {
 export function MiniAppHeader({ showBack = false, title, className }: MiniAppHeaderProps) {
   const { theme, setTheme } = useTheme()
   const router = useRouter()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => { setMounted(true) }, [])
 
   return (
     <header
@@ -63,8 +66,12 @@ export function MiniAppHeader({ showBack = false, title, className }: MiniAppHea
           className="p-1.5 hover:bg-accent rounded-sm transition-colors"
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
           whileTap={{ scale: 0.95 }}
+          aria-label="Toggle theme"
         >
-          {theme === "dark" ? (
+          {/* Render placeholder until mounted — prevents SSR/client mismatch */}
+          {!mounted ? (
+            <div className="w-4 h-4" />
+          ) : theme === "dark" ? (
             <Sun className="w-4 h-4 text-foreground" />
           ) : (
             <Moon className="w-4 h-4 text-foreground" />
