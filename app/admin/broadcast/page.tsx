@@ -11,7 +11,7 @@ import {
   Send, Users, User, ImageIcon, Video, Link2, Plus, Trash2,
   Eye, Clock, CheckCircle, XCircle, MoreVertical, RefreshCw,
   AlertCircle, Loader2, Calendar, Copy, Check, X, ExternalLink,
-  Repeat, Timer, MessageSquare, Zap, BarChart3
+  Repeat, Timer, MessageSquare, Zap, BarChart3, Search
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 
@@ -29,13 +29,27 @@ function timeAgo(dateStr: string) {
 export default function BroadcastPage() {
   const supabase = createClient()
 
+  // Telegram user type for picker
+  interface TelegramUserPick {
+    id: string
+    telegram_id: number
+    first_name: string
+    last_name: string | null
+    username: string | null
+  }
+
   // Form state
   const [message, setMessage] = useState("")
   const [mediaType, setMediaType] = useState<"none" | "image" | "video">("none")
   const [mediaUrl, setMediaUrl] = useState("")
   const [broadcastType, setBroadcastType] = useState<"all" | "specific">("all")
-  const [selectedUsers, setSelectedUsers] = useState<string[]>([])
+  const [selectedUsers, setSelectedUsers] = useState<number[]>([])
   const [inlineButtons, setInlineButtons] = useState<BroadcastButton[]>([])
+
+  // Specific user picker state
+  const [allTelegramUsers, setAllTelegramUsers] = useState<TelegramUserPick[]>([])
+  const [userSearch, setUserSearch] = useState("")
+  const [usersLoading, setUsersLoading] = useState(false)
 
   // Schedule state
   const [scheduleEnabled, setScheduleEnabled] = useState(false)
@@ -79,6 +93,30 @@ export default function BroadcastPage() {
     if (data) setHistory(data as Broadcast[])
     setLoading(false)
   }, [supabase])
+
+  // Fetch all telegram users for specific picker
+  const fetchAllTelegramUsers = useCallback(async () => {
+    setUsersLoading(true)
+    try {
+      const res = await fetch("/api/telegram/users?limit=1000")
+      if (res.ok) {
+        const json = await res.json()
+        setAllTelegramUsers(json.users ?? [])
+      }
+    } catch {
+      setAllTelegramUsers([])
+    }
+    setUsersLoading(false)
+  }, [])
+
+  // When switching to specific, load users
+  const handleBroadcastTypeChange = (type: "all" | "specific") => {
+    setBroadcastType(type)
+    setSelectedUsers([])
+    if (type === "specific" && allTelegramUsers.length === 0) {
+      fetchAllTelegramUsers()
+    }
+  }
 
   // Fetch telegram user count (real broadcast targets)
   const fetchUserCount = useCallback(async () => {
@@ -426,11 +464,11 @@ export default function BroadcastPage() {
                     <div className="grid grid-cols-2 gap-2">
                       {[
                         { type: "all", label: "All Users", sub: userCount !== null ? `${userCount.toLocaleString()} users` : "Loading...", icon: Users },
-                        { type: "specific", label: "Specific Users", sub: "Select users", icon: User },
+                        { type: "specific", label: "Specific Users", sub: selectedUsers.length > 0 ? `${selectedUsers.length} selected` : "Select users", icon: User },
                       ].map(item => (
                         <motion.button
                           key={item.type}
-                          onClick={() => setBroadcastType(item.type as "all" | "specific")}
+                          onClick={() => handleBroadcastTypeChange(item.type as "all" | "specific")}
                           className={`p-2 rounded-sm border transition-all text-left ${
                             broadcastType === item.type
                               ? "border-primary bg-primary/10"
@@ -449,6 +487,129 @@ export default function BroadcastPage() {
                       ))}
                     </div>
                   </div>
+
+                  {/* Specific User Picker */}
+                  <AnimatePresence>
+                    {broadcastType === "specific" && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="overflow-hidden"
+                      >
+                        <div className="border border-border/50 rounded-sm overflow-hidden">
+                          {/* Search + header */}
+                          <div className="p-2 border-b border-border/50 bg-background/60 flex items-center justify-between gap-2">
+                            <div className="relative flex-1">
+                              <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
+                              <input
+                                value={userSearch}
+                                onChange={e => setUserSearch(e.target.value)}
+                                placeholder="Search users..."
+                                className="w-full h-7 pl-6 pr-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {selectedUsers.length > 0 && (
+                                <span className="text-[10px] text-primary font-medium">{selectedUsers.length} selected</span>
+                              )}
+                              {selectedUsers.length > 0 && (
+                                <button
+                                  onClick={() => setSelectedUsers([])}
+                                  className="text-[10px] text-muted-foreground hover:text-destructive transition-colors"
+                                >
+                                  Clear
+                                </button>
+                              )}
+                              {allTelegramUsers.length > 0 && (
+                                <button
+                                  onClick={() => {
+                                    const filtered = allTelegramUsers.filter(u =>
+                                      !userSearch ||
+                                      `${u.first_name} ${u.last_name ?? ""} ${u.username ?? ""}`.toLowerCase().includes(userSearch.toLowerCase())
+                                    )
+                                    const filteredIds = filtered.map(u => u.telegram_id)
+                                    const allSelected = filteredIds.every(id => selectedUsers.includes(id))
+                                    if (allSelected) {
+                                      setSelectedUsers(prev => prev.filter(id => !filteredIds.includes(id)))
+                                    } else {
+                                      setSelectedUsers(prev => [...new Set([...prev, ...filteredIds])])
+                                    }
+                                  }}
+                                  className="text-[10px] text-primary hover:underline transition-colors"
+                                >
+                                  {allTelegramUsers
+                                    .filter(u => !userSearch || `${u.first_name} ${u.last_name ?? ""} ${u.username ?? ""}`.toLowerCase().includes(userSearch.toLowerCase()))
+                                    .every(u => selectedUsers.includes(u.telegram_id))
+                                    ? "Deselect all"
+                                    : "Select all"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* User list */}
+                          <div className="max-h-48 overflow-y-auto">
+                            {usersLoading ? (
+                              <div className="flex items-center justify-center py-6">
+                                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                                <span className="text-xs text-muted-foreground ml-2">Loading users...</span>
+                              </div>
+                            ) : allTelegramUsers.length === 0 ? (
+                              <div className="flex flex-col items-center justify-center py-6 gap-1">
+                                <Users className="w-6 h-6 text-muted-foreground/40" />
+                                <p className="text-xs text-muted-foreground">No users found</p>
+                                <p className="text-[10px] text-muted-foreground/60">Users appear after they start the bot</p>
+                              </div>
+                            ) : (
+                              allTelegramUsers
+                                .filter(u =>
+                                  !userSearch ||
+                                  `${u.first_name} ${u.last_name ?? ""} ${u.username ?? ""}`.toLowerCase().includes(userSearch.toLowerCase())
+                                )
+                                .map(u => {
+                                  const isSelected = selectedUsers.includes(u.telegram_id)
+                                  const displayName = [u.first_name, u.last_name].filter(Boolean).join(" ")
+                                  return (
+                                    <button
+                                      key={u.id}
+                                      onClick={() =>
+                                        setSelectedUsers(prev =>
+                                          isSelected
+                                            ? prev.filter(id => id !== u.telegram_id)
+                                            : [...prev, u.telegram_id]
+                                        )
+                                      }
+                                      className={`w-full flex items-center gap-2 px-3 py-2 text-left transition-colors border-b border-border/30 last:border-0 ${
+                                        isSelected ? "bg-primary/10" : "hover:bg-accent/50"
+                                      }`}
+                                    >
+                                      {/* Avatar initials */}
+                                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold shrink-0 ${
+                                        isSelected ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                                      }`}>
+                                        {isSelected
+                                          ? <Check className="w-3 h-3" />
+                                          : u.first_name.charAt(0).toUpperCase()}
+                                      </div>
+                                      <div className="flex-1 min-w-0">
+                                        <p className={`text-xs font-medium truncate ${isSelected ? "text-foreground" : "text-muted-foreground"}`}>
+                                          {displayName}
+                                        </p>
+                                        {u.username && (
+                                          <p className="text-[10px] text-muted-foreground/70 truncate">@{u.username}</p>
+                                        )}
+                                      </div>
+                                      <span className="text-[10px] text-muted-foreground/50 shrink-0">{u.telegram_id}</span>
+                                    </button>
+                                  )
+                                })
+                            )}
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
 
                   {/* Media */}
                   <div>
