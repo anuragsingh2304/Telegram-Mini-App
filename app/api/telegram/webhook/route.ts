@@ -5,6 +5,7 @@ import {
   resolveTeraboxLink,
   buildTeraboxMessage,
   getBestStreamUrl,
+  generateSessionId,
 } from "@/lib/terabox"
 
 // ── types ────────────────────────────────────────────────────────────────────
@@ -410,7 +411,7 @@ export async function POST(req: Request) {
 
     const newUser = await isNewUser(supabase, from.id)
 
-    // ── /start ────────────────────────────────────────────────────────────────
+    // ── /start ──────────────────────────────────��─────────────────────────────
     if (text === "/start" || text.startsWith("/start ")) {
       const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
       const welcomeText = config.welcome
@@ -489,25 +490,43 @@ export async function POST(req: Request) {
 
           anySuccess = true
 
-          // Each file in the response gets its own message
+          // Each file gets its own message with Watch + Download buttons
           for (const file of result.list) {
             const caption = buildTeraboxMessage(file)
-
-            // Only 2 buttons: Watch (opens mini-app stream page) + Download
             const keyboard: { text: string; url: string }[][] = []
 
-            // Watch — best available m3u8 quality, played in mini-app /watch/stream
+            // ── Watch button via Telegram deep link ────────────────────────
+            // 1. Pick best m3u8 stream
             const streamUrl = getBestStreamUrl(file.fast_stream_url ?? {})
-            if (streamUrl && config.mini_app_url) {
-              const base = config.mini_app_url.replace(/\/$/, "")
-              const dlParam = file.normal_dlink
-                ? `&dl=${encodeURIComponent(file.normal_dlink)}`
-                : ""
-              const watchPage = `${base}/watch/stream?url=${encodeURIComponent(streamUrl)}&title=${encodeURIComponent(file.name)}${dlParam}`
-              keyboard.push([{ text: "Watch", url: watchPage }])
+
+            if (streamUrl) {
+              // 2. Store session in DB — only the short ID travels in the link
+              const sessionId = generateSessionId()
+              const { error: sessionErr } = await supabase
+                .from("video_sessions")
+                .insert({
+                  id:           sessionId,
+                  stream_url:   streamUrl,
+                  download_url: file.normal_dlink || null,
+                  title:        file.name,
+                  poster:       file.thumbnail || null,
+                  size:         file.size_formatted || null,
+                  duration:     file.duration || null,
+                  quality:      file.quality || null,
+                })
+
+              if (sessionErr) {
+                console.error("[v0] video session insert failed:", sessionErr.message)
+              } else {
+                // 3. Build proper Telegram Mini App deep link
+                // Format: https://t.me/<bot_username>/<app_slug>?startapp=<id>
+                // mini_app_url is stored as "https://t.me/BotName/watch"
+                const watchLink = `${config.mini_app_url.replace(/\/$/, "")}?startapp=${sessionId}`
+                keyboard.push([{ text: "Watch", url: watchLink }])
+              }
             }
 
-            // Download — direct link
+            // Download button — direct link, no routing through mini-app
             if (file.normal_dlink) {
               keyboard.push([{ text: "Download", url: file.normal_dlink }])
             }

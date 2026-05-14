@@ -1,0 +1,46 @@
+import { createClient } from "@supabase/supabase-js"
+import { NextRequest } from "next/server"
+
+function getSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!
+  return createClient(url, key, { auth: { persistSession: false } })
+}
+
+// ── GET /api/video?id=<session_id> ────────────────────────────────────────────
+// Called by the mini-app watch page after reading Telegram startParam.
+export async function GET(req: NextRequest) {
+  const id = req.nextUrl.searchParams.get("id")?.trim()
+
+  if (!id || !/^[A-Za-z0-9_-]{6,16}$/.test(id)) {
+    return Response.json({ error: "Invalid session ID." }, { status: 400 })
+  }
+
+  const supabase = getSupabase()
+  const { data, error } = await supabase
+    .from("video_sessions")
+    .select("id, stream_url, download_url, title, poster, size, duration, quality, expires_at")
+    .eq("id", id)
+    .gt("expires_at", new Date().toISOString())   // not expired
+    .maybeSingle()
+
+  if (error) {
+    console.error("[v0] video session fetch error:", error.message)
+    return Response.json({ error: "Server error." }, { status: 500 })
+  }
+
+  if (!data) {
+    return Response.json({ error: "Video unavailable or link expired." }, { status: 404 })
+  }
+
+  return Response.json({
+    id:           data.id,
+    stream_url:   data.stream_url,
+    download_url: data.download_url ?? null,
+    title:        data.title,
+    poster:       data.poster ?? null,
+    size:         data.size ?? null,
+    duration:     data.duration ?? null,
+    quality:      data.quality ?? null,
+  })
+}

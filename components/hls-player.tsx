@@ -1,70 +1,97 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useCallback } from "react"
 import Hls from "hls.js"
-import { Play, Pause, Volume2, VolumeX, Maximize, Loader2 } from "lucide-react"
+import { Play, Pause, Volume2, VolumeX, Maximize, Loader2, RotateCcw } from "lucide-react"
 
 interface HlsPlayerProps {
-  src: string          // m3u8 URL
+  src: string
   title?: string
   poster?: string
+}
+
+function fmt(s: number): string {
+  if (!s || isNaN(s) || !isFinite(s)) return "0:00"
+  const m = Math.floor(s / 60)
+  const sec = String(Math.floor(s % 60)).padStart(2, "0")
+  return `${m}:${sec}`
 }
 
 export function HlsPlayer({ src, title, poster }: HlsPlayerProps) {
   const videoRef  = useRef<HTMLVideoElement>(null)
   const hlsRef    = useRef<Hls | null>(null)
+  const controlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const [playing,  setPlaying]  = useState(false)
-  const [muted,    setMuted]    = useState(false)
-  const [progress, setProgress] = useState(0)       // 0-100
-  const [duration, setDuration] = useState(0)       // seconds
-  const [loading,  setLoading]  = useState(true)
-  const [error,    setError]    = useState<string | null>(null)
+  const [playing,      setPlaying]      = useState(false)
+  const [muted,        setMuted]        = useState(false)
+  const [progress,     setProgress]     = useState(0)
+  const [duration,     setDuration]     = useState(0)
+  const [buffered,     setBuffered]     = useState(0)
+  const [loading,      setLoading]      = useState(true)
+  const [error,        setError]        = useState<string | null>(null)
+  const [showControls, setShowControls] = useState(true)
 
-  // ── Attach HLS ────────────────────────────────────────────────────────────
+  // ── Auto-hide controls after 3s of inactivity ────────────────────────────
+  const resetControlsTimer = useCallback(() => {
+    setShowControls(true)
+    if (controlsTimer.current) clearTimeout(controlsTimer.current)
+    controlsTimer.current = setTimeout(() => {
+      setShowControls(false)
+    }, 3000)
+  }, [])
+
+  // ── Attach HLS.js ─────────────────────────────────────────────────────────
   useEffect(() => {
     const video = videoRef.current
     if (!video || !src) return
 
     setLoading(true)
     setError(null)
+    setProgress(0)
+    setDuration(0)
 
-    const attach = (url: string) => {
-      if (Hls.isSupported()) {
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          backBufferLength: 60,
-        })
-        hlsRef.current = hls
-        hls.loadSource(url)
-        hls.attachMedia(video)
-        hls.on(Hls.Events.MANIFEST_PARSED, () => setLoading(false))
-        hls.on(Hls.Events.ERROR, (_e, data) => {
-          if (data.fatal) {
-            setError("Failed to load stream. The link may have expired.")
-            setLoading(false)
-          }
-        })
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        // Safari native HLS
-        video.src = url
-        video.addEventListener("loadedmetadata", () => setLoading(false), { once: true })
-      } else {
-        setError("Your browser does not support HLS playback.")
-        setLoading(false)
-      }
-    }
-
-    attach(src)
-
-    return () => {
+    const cleanup = () => {
       hlsRef.current?.destroy()
       hlsRef.current = null
     }
+
+    if (Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker:      true,
+        lowLatencyMode:    false,
+        backBufferLength:  60,
+        maxBufferLength:   30,
+        maxMaxBufferLength: 60,
+      })
+      hlsRef.current = hls
+      hls.loadSource(src)
+      hls.attachMedia(video)
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        setLoading(false)
+        video.play().catch(() => {})
+      })
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (data.fatal) {
+          setError("Stream failed to load. The link may have expired.")
+          setLoading(false)
+        }
+      })
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      // Safari native HLS
+      video.src = src
+      video.addEventListener("loadedmetadata", () => {
+        setLoading(false)
+        video.play().catch(() => {})
+      }, { once: true })
+    } else {
+      setError("HLS playback is not supported in this browser.")
+      setLoading(false)
+    }
+
+    return cleanup
   }, [src])
 
-  // ── Playback events ───────────────────────────────────────────────────────
+  // ── Video events ──────────────────────────────────────────────────────────
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
@@ -73,38 +100,42 @@ export function HlsPlayer({ src, title, poster }: HlsPlayerProps) {
       if (video.duration) {
         setProgress((video.currentTime / video.duration) * 100)
       }
+      // Buffered
+      if (video.buffered.length > 0 && video.duration) {
+        setBuffered((video.buffered.end(video.buffered.length - 1) / video.duration) * 100)
+      }
     }
-    const onLoadedMetadata = () => setDuration(video.duration)
-    const onPlay    = () => setPlaying(true)
-    const onPause   = () => setPlaying(false)
+    const onLoaded  = () => setDuration(video.duration)
+    const onPlay    = () => { setPlaying(true);  resetControlsTimer() }
+    const onPause   = () => { setPlaying(false); setShowControls(true) }
     const onWaiting = () => setLoading(true)
     const onPlaying = () => setLoading(false)
-    const onEnded   = () => setPlaying(false)
+    const onEnded   = () => { setPlaying(false); setShowControls(true) }
 
-    video.addEventListener("timeupdate",    onTimeUpdate)
-    video.addEventListener("loadedmetadata", onLoadedMetadata)
-    video.addEventListener("play",    onPlay)
-    video.addEventListener("pause",   onPause)
-    video.addEventListener("waiting", onWaiting)
-    video.addEventListener("playing", onPlaying)
-    video.addEventListener("ended",   onEnded)
+    video.addEventListener("timeupdate",     onTimeUpdate)
+    video.addEventListener("loadedmetadata", onLoaded)
+    video.addEventListener("play",           onPlay)
+    video.addEventListener("pause",          onPause)
+    video.addEventListener("waiting",        onWaiting)
+    video.addEventListener("playing",        onPlaying)
+    video.addEventListener("ended",          onEnded)
 
     return () => {
-      video.removeEventListener("timeupdate",    onTimeUpdate)
-      video.removeEventListener("loadedmetadata", onLoadedMetadata)
-      video.removeEventListener("play",    onPlay)
-      video.removeEventListener("pause",   onPause)
-      video.removeEventListener("waiting", onWaiting)
-      video.removeEventListener("playing", onPlaying)
-      video.removeEventListener("ended",   onEnded)
+      video.removeEventListener("timeupdate",     onTimeUpdate)
+      video.removeEventListener("loadedmetadata", onLoaded)
+      video.removeEventListener("play",           onPlay)
+      video.removeEventListener("pause",          onPause)
+      video.removeEventListener("waiting",        onWaiting)
+      video.removeEventListener("playing",        onPlaying)
+      video.removeEventListener("ended",          onEnded)
     }
-  }, [])
+  }, [resetControlsTimer])
 
-  // ── Controls ──────────────────────────────────────────────────────────────
   const togglePlay = () => {
     const v = videoRef.current
     if (!v) return
-    playing ? v.pause() : v.play().catch(() => {})
+    if (playing) { v.pause() } else { v.play().catch(() => {}) }
+    resetControlsTimer()
   }
 
   const toggleMute = () => {
@@ -112,36 +143,49 @@ export function HlsPlayer({ src, title, poster }: HlsPlayerProps) {
     if (!v) return
     v.muted = !v.muted
     setMuted(v.muted)
+    resetControlsTimer()
   }
 
-  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+  const seek = (e: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
     const v = videoRef.current
     if (!v || !v.duration) return
     const rect = e.currentTarget.getBoundingClientRect()
-    const pct  = (e.clientX - rect.left) / rect.width
+    const clientX = "touches" in e ? e.touches[0].clientX : e.clientX
+    const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
     v.currentTime = pct * v.duration
+    resetControlsTimer()
   }
 
   const fullscreen = () => {
     const v = videoRef.current
     if (!v) return
-    if (v.requestFullscreen) v.requestFullscreen()
+    if (v.requestFullscreen)             v.requestFullscreen()
     else if ((v as any).webkitEnterFullscreen) (v as any).webkitEnterFullscreen()
+    resetControlsTimer()
   }
 
-  const fmt = (s: number) => {
-    if (!s || isNaN(s)) return "0:00"
-    const m = Math.floor(s / 60)
-    const sec = String(Math.floor(s % 60)).padStart(2, "0")
-    return `${m}:${sec}`
+  const retry = () => {
+    setError(null)
+    setLoading(true)
+    const v = videoRef.current
+    if (!v) return
+    if (hlsRef.current) {
+      hlsRef.current.startLoad()
+    } else {
+      v.load()
+    }
   }
 
   const currentTime = duration ? (progress / 100) * duration : 0
 
   return (
-    <div className="w-full bg-black rounded-sm overflow-hidden">
-      {/* Video element — hidden native controls */}
-      <div className="relative aspect-video bg-black group">
+    <div
+      className="w-full bg-black select-none"
+      onMouseMove={resetControlsTimer}
+      onTouchStart={resetControlsTimer}
+    >
+      <div className="relative w-full aspect-video bg-black">
+        {/* ── Video element ──────────────────────────────────────────────── */}
         <video
           ref={videoRef}
           className="w-full h-full object-contain"
@@ -150,75 +194,126 @@ export function HlsPlayer({ src, title, poster }: HlsPlayerProps) {
           preload="metadata"
         />
 
-        {/* Loading spinner */}
+        {/* ── Buffering / initial loading spinner ───────────────────────── */}
         {loading && !error && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-            <Loader2 className="w-10 h-10 text-white animate-spin" />
+          <div className="absolute inset-0 flex items-center justify-center bg-black/50 pointer-events-none">
+            <Loader2 className="w-12 h-12 text-white animate-spin opacity-80" />
           </div>
         )}
 
-        {/* Error state */}
+        {/* ── Error state ───────────────────────────────────────────────── */}
         {error && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 p-4 text-center">
-            <p className="text-white text-sm font-medium">{error}</p>
-            <p className="text-white/50 text-xs mt-1">Try refreshing the link from the bot.</p>
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/90 p-6 text-center gap-4">
+            <p className="text-white/80 text-sm leading-relaxed">{error}</p>
+            <button
+              onClick={retry}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-medium hover:bg-violet-500 transition-colors"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Retry
+            </button>
           </div>
         )}
 
-        {/* Play/Pause tap overlay */}
+        {/* ── Tap overlay for play/pause ─────────────────────────────────── */}
         {!error && (
           <button
             onClick={togglePlay}
-            className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+            className="absolute inset-0 w-full h-full"
             aria-label={playing ? "Pause" : "Play"}
+            style={{ background: "transparent" }}
+          />
+        )}
+
+        {/* ── Controls overlay ──────────────────────────────────────────── */}
+        {!error && (
+          <div
+            className="absolute inset-x-0 bottom-0 transition-opacity duration-300"
+            style={{ opacity: showControls ? 1 : 0, pointerEvents: showControls ? "auto" : "none" }}
           >
-            <div className="w-14 h-14 rounded-full bg-black/50 flex items-center justify-center">
-              {playing
-                ? <Pause className="w-7 h-7 text-white" />
-                : <Play  className="w-7 h-7 text-white ml-1" />}
+            {/* Gradient scrim */}
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
+
+            <div className="relative px-3 pb-3 pt-8 space-y-2">
+              {/* Title */}
+              {title && (
+                <p className="text-white/90 text-xs font-medium truncate drop-shadow">{title}</p>
+              )}
+
+              {/* Seekbar */}
+              <div
+                className="relative w-full h-1 bg-white/20 rounded-full cursor-pointer group"
+                onClick={seek}
+                onTouchStart={seek}
+              >
+                {/* Buffered */}
+                <div
+                  className="absolute inset-y-0 left-0 bg-white/30 rounded-full"
+                  style={{ width: `${buffered}%` }}
+                />
+                {/* Progress */}
+                <div
+                  className="absolute inset-y-0 left-0 bg-violet-500 rounded-full"
+                  style={{ width: `${progress}%` }}
+                />
+                {/* Thumb */}
+                <div
+                  className="absolute top-1/2 -translate-y-1/2 w-3 h-3 bg-violet-400 rounded-full shadow -ml-1.5 group-active:scale-125 transition-transform"
+                  style={{ left: `${progress}%` }}
+                />
+              </div>
+
+              {/* Buttons row */}
+              <div className="flex items-center gap-3">
+                {/* Play/Pause */}
+                <button
+                  onClick={togglePlay}
+                  className="text-white hover:text-violet-300 transition-colors"
+                  aria-label={playing ? "Pause" : "Play"}
+                >
+                  {playing
+                    ? <Pause className="w-5 h-5" />
+                    : <Play  className="w-5 h-5" />}
+                </button>
+
+                {/* Mute */}
+                <button
+                  onClick={toggleMute}
+                  className="text-white hover:text-violet-300 transition-colors"
+                  aria-label={muted ? "Unmute" : "Mute"}
+                >
+                  {muted
+                    ? <VolumeX className="w-5 h-5" />
+                    : <Volume2 className="w-5 h-5" />}
+                </button>
+
+                {/* Time */}
+                <span className="text-white/60 text-xs flex-1 tabular-nums">
+                  {fmt(currentTime)} / {fmt(duration)}
+                </span>
+
+                {/* Fullscreen */}
+                <button
+                  onClick={fullscreen}
+                  className="text-white hover:text-violet-300 transition-colors"
+                  aria-label="Fullscreen"
+                >
+                  <Maximize className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-          </button>
+          </div>
+        )}
+
+        {/* ── Center play icon when paused ──────────────────────────────── */}
+        {!error && !playing && !loading && showControls && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="w-16 h-16 rounded-full bg-black/50 backdrop-blur-sm flex items-center justify-center">
+              <Play className="w-8 h-8 text-white ml-1" />
+            </div>
+          </div>
         )}
       </div>
-
-      {/* ── Controls bar ─────────────────────────────────────────────────── */}
-      {!error && (
-        <div className="bg-black px-3 pb-3 pt-2 space-y-2">
-          {/* Progress bar */}
-          <div
-            className="w-full h-1.5 bg-white/20 rounded-full cursor-pointer relative"
-            onClick={seek}
-          >
-            <div
-              className="h-full bg-primary rounded-full transition-all"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-
-          {/* Buttons + time */}
-          <div className="flex items-center gap-2">
-            <button onClick={togglePlay} className="text-white hover:text-primary transition-colors">
-              {playing
-                ? <Pause className="w-5 h-5" />
-                : <Play  className="w-5 h-5" />}
-            </button>
-
-            <button onClick={toggleMute} className="text-white hover:text-primary transition-colors">
-              {muted
-                ? <VolumeX className="w-5 h-5" />
-                : <Volume2 className="w-5 h-5" />}
-            </button>
-
-            <span className="text-white/60 text-xs flex-1">
-              {fmt(currentTime)} / {fmt(duration)}
-            </span>
-
-            <button onClick={fullscreen} className="text-white hover:text-primary transition-colors">
-              <Maximize className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

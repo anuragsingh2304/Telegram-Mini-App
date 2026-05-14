@@ -109,6 +109,17 @@ function escapeHtml(str: string): string {
     .replace(/>/g, "&gt;")
 }
 
+// ── Generate a short random session ID ───────────────────────────────────────
+// 8 chars from base62 alphabet → ~218 trillion combinations
+export function generateSessionId(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+  let id = ""
+  for (let i = 0; i < 8; i++) {
+    id += chars[Math.floor(Math.random() * chars.length)]
+  }
+  return id
+}
+
 // ── Build Telegram caption for a resolved Terabox file ───────────────────────
 export function buildTeraboxMessage(file: TeraboxFile): string {
   const lines: string[] = []
