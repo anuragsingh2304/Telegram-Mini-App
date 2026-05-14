@@ -161,12 +161,15 @@ export default function BroadcastPage() {
     return () => document.removeEventListener("mousedown", fn)
   }, [showUserDrop])
 
-  // fetch broadcast history
+  // fetch broadcast history scoped to the current user
   const fetchHistory = useCallback(async () => {
     setLoadingHistory(true)
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setLoadingHistory(false); return }
     const { data, error: err } = await supabase
       .from("broadcasts")
       .select("*")
+      .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(50)
     if (!err && data) setHistory(data as Broadcast[])
@@ -271,7 +274,11 @@ export default function BroadcastPage() {
     }
     setSending(true); setError(null)
 
+    const { data: { user }, error: authErr } = await supabase.auth.getUser()
+    if (!user || authErr) { setError("Not authenticated. Please log in again."); setSending(false); return }
+
     const payload = {
+      user_id:      user.id,
       message:      message.trim(),
       media_type:   mediaType === "none" ? null : mediaType,
       media_url:    mediaType !== "none" && mediaUrl ? mediaUrl : null,
