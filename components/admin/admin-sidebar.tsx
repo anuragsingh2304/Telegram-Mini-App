@@ -2,8 +2,9 @@
 
 import { motion, AnimatePresence } from "framer-motion"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
+import { createClient } from "@/lib/supabase/client"
 import {
   LayoutDashboard,
   Video,
@@ -44,6 +45,14 @@ interface AdminSidebarProps {
 
 export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCollapse }: AdminSidebarProps) {
   const pathname = usePathname()
+  const router = useRouter()
+
+  const handleSignOut = async () => {
+    const supabase = createClient()
+    await supabase.auth.signOut()
+    router.push("/auth/login")
+    router.refresh()
+  }
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full">
@@ -113,6 +122,7 @@ export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCol
       {/* Footer */}
       <div className="p-2 border-t border-border/50">
         <motion.button
+          onClick={handleSignOut}
           className={cn(
             "flex items-center gap-2 px-2 py-1.5 rounded-sm text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors w-full",
             isCollapsed && "justify-center"
