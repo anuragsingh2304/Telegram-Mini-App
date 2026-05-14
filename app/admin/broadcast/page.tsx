@@ -1,22 +1,21 @@
 "use client"
 
-export const dynamic = "force-dynamic"
-
 import { motion, AnimatePresence } from "framer-motion"
-import { useState, useEffect, useRef, useCallback } from "react"
-import { createClient } from "@/lib/supabase/client"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { SettingsCard, SettingsRow } from "@/components/settings-card"
+import { GlowButton } from "@/components/glow-button"
 import { ToggleSwitch } from "@/components/toggle-switch"
+import { createClient } from "@/lib/supabase/client"
+import type { Broadcast, BroadcastButton } from "@/lib/types/database"
 import {
   Send, Users, User, ImageIcon, Video, Link2, Plus, Trash2,
-  Eye, Clock, CheckCircle2, XCircle, Search, MoreVertical,
-  RefreshCw, AlertCircle, Loader2, Calendar, Copy, Check,
-  BadgeCheck, ChevronDown, X, ExternalLink, Repeat
+  Eye, Clock, CheckCircle, XCircle, MoreVertical, RefreshCw,
+  AlertCircle, Loader2, Calendar, Copy, Check, X, ExternalLink,
+  Repeat, Timer, MessageSquare, Zap, BarChart3
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
-import { Badge } from "@/components/ui/badge"
-import type { Broadcast, BroadcastButton } from "@/lib/types/database"
 
+// Helper function
 function timeAgo(dateStr: string) {
   const diff = Date.now() - new Date(dateStr).getTime()
   const m = Math.floor(diff / 60000)
@@ -27,157 +26,659 @@ function timeAgo(dateStr: string) {
   return `${Math.floor(h / 24)}d ago`
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, { label: string; cls: string }> = {
-    sent:      { label: "Sent",      cls: "bg-green-500/10 text-green-400 border-green-500/20" },
-    scheduled: { label: "Scheduled", cls: "bg-yellow-500/10 text-yellow-400 border-yellow-500/20" },
-    draft:     { label: "Draft",     cls: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20" },
-    failed:    { label: "Failed",    cls: "bg-red-500/10 text-red-400 border-red-500/20" },
+export default function BroadcastPage() {
+  const supabase = createClient()
+
+  // Form state
+  const [message, setMessage] = useState("")
+  const [mediaType, setMediaType] = useState<"none" | "image" | "video">("none")
+  const [mediaUrl, setMediaUrl] = useState("")
+  const [broadcastType, setBroadcastType] = useState<"all" | "specific">("all")
+  const [selectedUsers, setSelectedUsers] = useState<string[]>([])
+  const [inlineButtons, setInlineButtons] = useState<BroadcastButton[]>([])
+
+  // Schedule state
+  const [scheduleEnabled, setScheduleEnabled] = useState(false)
+  const [scheduledAt, setScheduledAt] = useState("")
+
+  // Auto-delete state
+  const [autoDeleteEnabled, setAutoDeleteEnabled] = useState(false)
+  const [scheduledDeleteAt, setScheduledDeleteAt] = useState("")
+
+  // Recurring state
+  const [recurringEnabled, setRecurringEnabled] = useState(false)
+  const [recurring, setRecurring] = useState<"none" | "daily" | "weekly" | "monthly">("none")
+
+  // Data state
+  const [history, setHistory] = useState<Broadcast[]>([])
+  const [loading, setLoading] = useState(true)
+  const [sending, setSending] = useState(false)
+  const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null)
+  const [userCount, setUserCount] = useState<number | null>(null)
+
+  // Modal state
+  const [viewBroadcast, setViewBroadcast] = useState<Broadcast | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Broadcast | null>(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
+
+  const showToast = (type: "success" | "error", msg: string) => {
+    setToast({ type, msg })
+    setTimeout(() => setToast(null), 3000)
   }
-  const s = map[status] ?? map.draft
-  return <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-sm border ${s.cls}`}>{s.label}</span>
-}
 
-function RecurringBadge({ recurring }: { recurring?: string }) {
-  if (!recurring || recurring === "none") return null
-  const map: Record<string, { label: string; cls: string }> = {
-    daily:   { label: "Daily",   cls: "bg-blue-500/10 text-blue-400 border-blue-500/20" },
-    weekly:  { label: "Weekly",  cls: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20" },
-    monthly: { label: "Monthly", cls: "bg-purple-500/10 text-purple-400 border-purple-500/20" },
+  // Fetch history
+  const fetchHistory = useCallback(async () => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setLoading(false); return }
+    const { data } = await supabase
+      .from("broadcasts")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(50)
+    if (data) setHistory(data as Broadcast[])
+    setLoading(false)
+  }, [supabase])
+
+  // Fetch user count
+  const fetchUserCount = useCallback(async () => {
+    const { data: chanData } = await supabase.from("channels").select("user_id")
+    const { data: vidData } = await supabase.from("videos").select("user_id")
+    const unique = new Set([
+      ...(chanData ?? []).map((r: { user_id: string }) => r.user_id),
+      ...(vidData ?? []).map((r: { user_id: string }) => r.user_id),
+    ])
+    setUserCount(unique.size || 0)
+  }, [supabase])
+
+  useEffect(() => {
+    fetchHistory()
+    fetchUserCount()
+  }, [fetchHistory, fetchUserCount])
+
+  // Handle send
+  const handleSend = async () => {
+    if (!message.trim()) { showToast("error", "Message cannot be empty."); return }
+    if (broadcastType === "specific" && selectedUsers.length === 0) {
+      showToast("error", "Select at least one user."); return
+    }
+    setSending(true)
+
+    const { data: { user }, error: authErr } = await supabase.auth.getUser()
+    if (!user || authErr) { showToast("error", "Not authenticated."); setSending(false); return }
+
+    const payload = {
+      user_id: user.id,
+      message: message.trim(),
+      media_type: mediaType === "none" ? null : mediaType,
+      media_url: mediaType !== "none" && mediaUrl ? mediaUrl : null,
+      buttons: inlineButtons,
+      target_type: broadcastType,
+      target_users: broadcastType === "specific" ? selectedUsers : [],
+      status: scheduleEnabled && scheduledAt ? "scheduled" : "sent",
+      recurring: recurringEnabled ? recurring : "none",
+      sent_count: broadcastType === "all" ? (userCount ?? 0) : selectedUsers.length,
+      failed_count: 0,
+      scheduled_at: scheduleEnabled && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+      scheduled_delete_at: autoDeleteEnabled && scheduledDeleteAt ? new Date(scheduledDeleteAt).toISOString() : null,
+      sent_at: scheduleEnabled ? null : new Date().toISOString(),
+    }
+
+    const { error } = await supabase.from("broadcasts").insert([payload])
+    setSending(false)
+
+    if (error) {
+      showToast("error", "Failed to send broadcast.")
+    } else {
+      showToast("success", scheduleEnabled ? "Broadcast scheduled!" : "Broadcast sent!")
+      setMessage("")
+      setMediaType("none")
+      setMediaUrl("")
+      setInlineButtons([])
+      setScheduleEnabled(false)
+      setScheduledAt("")
+      setAutoDeleteEnabled(false)
+      setScheduledDeleteAt("")
+      setRecurringEnabled(false)
+      setRecurring("none")
+      fetchHistory()
+    }
   }
-  const r = map[recurring] ?? { label: recurring, cls: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20" }
-  return (
-    <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-sm border flex items-center gap-1 ${r.cls}`}>
-      <Repeat className="w-2.5 h-2.5" /> {r.label}
-    </span>
-  )
-}
 
-// View Modal
-function ViewModal({ broadcast, onClose }: { broadcast: Broadcast; onClose: () => void }) {
-  const buttons = Array.isArray(broadcast.buttons) ? broadcast.buttons as BroadcastButton[] : []
-  return (
-    <motion.div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] flex items-center justify-center p-2"
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      onClick={onClose}
-    >
-      <motion.div
-        className="w-full max-w-md bg-card border border-border/60 rounded-sm shadow-2xl overflow-hidden"
-        initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between p-2 border-b border-border/50">
-          <div className="flex items-center gap-2">
-            <Send className="w-4 h-4 text-primary" />
-            <span className="text-xs font-semibold text-foreground">Details</span>
-          </div>
-          <button onClick={onClose} className="p-1 hover:bg-accent rounded-sm">
-            <X className="w-3.5 h-3.5 text-muted-foreground" />
-          </button>
-        </div>
-        <div className="p-2 space-y-2 max-h-[70vh] overflow-y-auto">
-          <div className="p-2 bg-background border border-border/50 rounded-sm">
-            <p className="text-[10px] text-muted-foreground mb-1 font-medium">Message</p>
-            <p className="text-xs text-foreground whitespace-pre-wrap">{broadcast.message}</p>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="p-2 bg-background border border-border/50 rounded-sm">
-              <p className="text-[10px] text-muted-foreground mb-0.5">Status</p>
-              <StatusBadge status={broadcast.status} />
-            </div>
-            <div className="p-2 bg-background border border-border/50 rounded-sm">
-              <p className="text-[10px] text-muted-foreground mb-0.5">Sent</p>
-              <p className="text-xs font-medium text-foreground">{broadcast.sent_count.toLocaleString()}</p>
-            </div>
-          </div>
-          {broadcast.recurring && broadcast.recurring !== "none" && (
-            <div className="p-2 bg-blue-500/10 border border-blue-500/20 rounded-sm">
-              <p className="text-[10px] text-blue-400 font-medium">Recurring</p>
-              <p className="text-xs text-foreground capitalize">{broadcast.recurring}</p>
-            </div>
-          )}
-          {broadcast.scheduled_at && (
-            <div className="p-2 bg-yellow-500/10 border border-yellow-500/20 rounded-sm">
-              <p className="text-[10px] text-yellow-400 font-medium">Send at</p>
-              <p className="text-xs text-foreground">{new Date(broadcast.scheduled_at).toLocaleString()}</p>
-            </div>
-          )}
-          {broadcast.scheduled_delete_at && (
-            <div className="p-2 bg-red-500/10 border border-red-500/20 rounded-sm">
-              <p className="text-[10px] text-red-400 font-medium">Auto-delete at</p>
-              <p className="text-xs text-foreground">{new Date(broadcast.scheduled_delete_at).toLocaleString()}</p>
-            </div>
-          )}
-        </div>
-      </motion.div>
-    </motion.div>
-  )
-}
+  // Handle delete
+  const handleDelete = async () => {
+    if (!deleteTarget) return
+    setDeleteLoading(true)
+    const { error } = await supabase.from("broadcasts").delete().eq("id", deleteTarget.id)
+    setDeleteLoading(false)
+    if (!error) {
+      setHistory(prev => prev.filter(b => b.id !== deleteTarget.id))
+      setDeleteTarget(null)
+      showToast("success", "Broadcast deleted.")
+    } else {
+      showToast("error", "Failed to delete.")
+    }
+  }
 
-// Delete Modal
-function DeleteModal({ broadcast, onConfirm, onClose, loading }: {
-  broadcast: Broadcast
-  onConfirm: () => void
-  onClose: () => void
-  loading: boolean
-}) {
+  // Handle resend
+  const handleResend = (b: Broadcast) => {
+    setMessage(b.message)
+    setMediaType((b.media_type as "none" | "image" | "video") || "none")
+    setMediaUrl(b.media_url || "")
+    setInlineButtons(Array.isArray(b.buttons) ? b.buttons : [])
+    showToast("success", "Message loaded for resend.")
+  }
+
+  // Handle copy
+  const handleCopy = async (text: string) => {
+    await navigator.clipboard.writeText(text)
+    showToast("success", "Copied to clipboard!")
+  }
+
+  // Add button
+  const addButton = () => {
+    if (inlineButtons.length >= 3) return
+    setInlineButtons([...inlineButtons, { id: crypto.randomUUID(), text: "", url: "" }])
+  }
+
+  // Stats
+  const totalSent = history.filter(b => b.status === "sent").length
+  const scheduled = history.filter(b => b.status === "scheduled").length
+  const totalReach = history.reduce((acc, b) => acc + b.sent_count, 0)
+  const recurring_count = history.filter(b => b.recurring && b.recurring !== "none").length
+
+  if (loading) {
+    return (
+      <div className="p-2 grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <div className="lg:col-span-2 space-y-3">
+          {[1, 2, 3].map(i => <div key={i} className="h-32 bg-card border border-border/50 rounded-sm animate-pulse" />)}
+        </div>
+        <div className="space-y-3">
+          {[1, 2].map(i => <div key={i} className="h-32 bg-card border border-border/50 rounded-sm animate-pulse" />)}
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <motion.div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] flex items-center justify-center p-2"
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      onClick={onClose}
-    >
-      <motion.div
-        className="w-full max-w-sm bg-card border border-border/60 rounded-sm shadow-2xl p-2"
-        initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }}
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-start gap-2 mb-3">
-          <div className="w-8 h-8 rounded-sm bg-red-500/15 flex items-center justify-center shrink-0">
-            <Trash2 className="w-4 h-4 text-red-400" />
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-foreground">Delete Broadcast?</p>
-            <p className="text-xs text-muted-foreground mt-0.5">Cannot be undone</p>
-          </div>
-        </div>
-        <div className="p-2 bg-background border border-border/50 rounded-sm mb-3">
-          <p className="text-xs text-foreground line-clamp-2">{broadcast.message}</p>
-          <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-            <StatusBadge status={broadcast.status} />
-            {broadcast.recurring && broadcast.recurring !== "none" && <RecurringBadge recurring={broadcast.recurring} />}
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={onClose} className="flex-1 h-8 text-xs border border-border/50 rounded-sm text-muted-foreground hover:bg-accent">
-            Cancel
-          </button>
-          <button onClick={onConfirm} disabled={loading}
-            className="flex-1 h-8 text-xs bg-red-500/90 hover:bg-red-500 text-white rounded-sm flex items-center justify-center gap-1.5 disabled:opacity-60"
+    <>
+      {/* Toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className={`fixed top-4 right-4 z-[9999] p-2 rounded-sm border flex items-center gap-2 text-xs ${
+              toast.type === "success"
+                ? "bg-green-500/10 border-green-500/30 text-green-400"
+                : "bg-destructive/10 border-destructive/30 text-destructive"
+            }`}
           >
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-            Delete
-          </button>
+            {toast.type === "success" ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+            {toast.msg}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* View Modal */}
+      <AnimatePresence>
+        {viewBroadcast && (
+          <motion.div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] flex items-center justify-center p-2"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={() => setViewBroadcast(null)}
+          >
+            <motion.div
+              className="w-full max-w-md bg-card border border-border/60 rounded-sm shadow-2xl overflow-hidden"
+              initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.94, y: 12 }}
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between p-2 border-b border-border/50">
+                <div className="flex items-center gap-2">
+                  <Send className="w-4 h-4 text-primary" />
+                  <span className="text-xs font-semibold">Broadcast Details</span>
+                </div>
+                <button onClick={() => setViewBroadcast(null)} className="p-1 hover:bg-accent rounded-sm">
+                  <X className="w-3.5 h-3.5 text-muted-foreground" />
+                </button>
+              </div>
+              <div className="p-2 space-y-2 max-h-[70vh] overflow-y-auto">
+                <div className="p-2 bg-background border border-border/50 rounded-sm">
+                  <p className="text-[10px] text-muted-foreground mb-1">Message</p>
+                  <p className="text-xs text-foreground whitespace-pre-wrap">{viewBroadcast.message}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2 bg-background border border-border/50 rounded-sm">
+                    <p className="text-[10px] text-muted-foreground">Status</p>
+                    <p className={`text-xs font-medium ${viewBroadcast.status === "sent" ? "text-green-400" : viewBroadcast.status === "scheduled" ? "text-yellow-400" : "text-muted-foreground"}`}>
+                      {viewBroadcast.status}
+                    </p>
+                  </div>
+                  <div className="p-2 bg-background border border-border/50 rounded-sm">
+                    <p className="text-[10px] text-muted-foreground">Reach</p>
+                    <p className="text-xs font-medium text-foreground">{viewBroadcast.sent_count.toLocaleString()}</p>
+                  </div>
+                  <div className="p-2 bg-background border border-border/50 rounded-sm">
+                    <p className="text-[10px] text-muted-foreground">Recurring</p>
+                    <p className="text-xs font-medium text-foreground capitalize">{viewBroadcast.recurring || "None"}</p>
+                  </div>
+                  <div className="p-2 bg-background border border-border/50 rounded-sm">
+                    <p className="text-[10px] text-muted-foreground">Created</p>
+                    <p className="text-xs font-medium text-foreground">{new Date(viewBroadcast.created_at).toLocaleDateString()}</p>
+                  </div>
+                </div>
+                {viewBroadcast.scheduled_at && (
+                  <div className="p-2 bg-yellow-500/10 border border-yellow-500/20 rounded-sm flex items-center gap-2">
+                    <Calendar className="w-3.5 h-3.5 text-yellow-400" />
+                    <div>
+                      <p className="text-[10px] text-yellow-400">Scheduled for</p>
+                      <p className="text-xs text-foreground">{new Date(viewBroadcast.scheduled_at).toLocaleString()}</p>
+                    </div>
+                  </div>
+                )}
+                {viewBroadcast.scheduled_delete_at && (
+                  <div className="p-2 bg-red-500/10 border border-red-500/20 rounded-sm flex items-center gap-2">
+                    <Timer className="w-3.5 h-3.5 text-red-400" />
+                    <div>
+                      <p className="text-[10px] text-red-400">Auto-delete at</p>
+                      <p className="text-xs text-foreground">{new Date(viewBroadcast.scheduled_delete_at).toLocaleString()}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Delete Modal */}
+      <AnimatePresence>
+        {deleteTarget && (
+          <motion.div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] flex items-center justify-center p-2"
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={() => setDeleteTarget(null)}
+          >
+            <motion.div
+              className="w-full max-w-sm bg-card border border-border/60 rounded-sm shadow-2xl p-3"
+              initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }}
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-2 mb-3">
+                <div className="w-8 h-8 rounded-sm bg-red-500/15 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4 text-red-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Delete Broadcast</p>
+                  <p className="text-xs text-muted-foreground">This cannot be undone.</p>
+                </div>
+              </div>
+              <div className="p-2 bg-background border border-border/50 rounded-sm mb-3">
+                <p className="text-xs text-foreground line-clamp-2">{deleteTarget.message}</p>
+              </div>
+              <div className="flex gap-2">
+                <GlowButton variant="outline" className="flex-1" onClick={() => setDeleteTarget(null)}>
+                  Cancel
+                </GlowButton>
+                <GlowButton variant="destructive" className="flex-1" onClick={handleDelete} disabled={deleteLoading}>
+                  {deleteLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                  Delete
+                </GlowButton>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="p-2 space-y-3">
+        {/* Stats Row */}
+        <motion.div
+          className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          {[
+            { label: "Total Sent", value: totalSent, icon: Send, color: "text-green-500" },
+            { label: "Scheduled", value: scheduled, icon: Calendar, color: "text-yellow-500" },
+            { label: "Recurring", value: recurring_count, icon: Repeat, color: "text-blue-500" },
+            { label: "Total Reach", value: totalReach.toLocaleString(), icon: BarChart3, color: "text-primary" },
+          ].map((stat) => (
+            <div key={stat.label} className="p-2 bg-card border border-border/50 rounded-sm violet-glow-sm">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-primary/10 rounded-sm">
+                  <stat.icon className={`w-3.5 h-3.5 ${stat.color}`} />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-foreground">{stat.value}</p>
+                  <p className="text-[10px] text-muted-foreground">{stat.label}</p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </motion.div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          {/* Main Compose */}
+          <div className="lg:col-span-2 space-y-3">
+            {/* Message Compose */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
+              <SettingsCard
+                title="Compose Message"
+                description="Create your broadcast message"
+                icon={<MessageSquare className="w-4 h-4 text-primary" />}
+              >
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[10px] text-muted-foreground mb-1 block">Message</label>
+                    <textarea
+                      value={message}
+                      onChange={(e) => setMessage(e.target.value)}
+                      placeholder="Enter your broadcast message..."
+                      className="w-full h-24 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
+                    />
+                    <p className="text-[10px] text-muted-foreground mt-1">{message.length}/4096 characters</p>
+                  </div>
+
+                  {/* Target Type */}
+                  <div>
+                    <label className="text-[10px] text-muted-foreground mb-1 block">Target Audience</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { type: "all", label: "All Users", sub: userCount !== null ? `${userCount.toLocaleString()} users` : "Loading...", icon: Users },
+                        { type: "specific", label: "Specific Users", sub: "Select users", icon: User },
+                      ].map(item => (
+                        <motion.button
+                          key={item.type}
+                          onClick={() => setBroadcastType(item.type as "all" | "specific")}
+                          className={`p-2 rounded-sm border transition-all text-left ${
+                            broadcastType === item.type
+                              ? "border-primary bg-primary/10"
+                              : "border-border/50 hover:border-primary/30"
+                          }`}
+                          whileTap={{ scale: 0.98 }}
+                        >
+                          <div className="flex items-center gap-2">
+                            <item.icon className={`w-4 h-4 ${broadcastType === item.type ? "text-primary" : "text-muted-foreground"}`} />
+                            <div>
+                              <p className={`text-xs font-medium ${broadcastType === item.type ? "text-foreground" : "text-muted-foreground"}`}>{item.label}</p>
+                              <p className="text-[10px] text-muted-foreground">{item.sub}</p>
+                            </div>
+                          </div>
+                        </motion.button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Media */}
+                  <div>
+                    <label className="text-[10px] text-muted-foreground mb-1 block">Media (optional)</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { type: "none", label: "None", icon: X },
+                        { type: "image", label: "Image", icon: ImageIcon },
+                        { type: "video", label: "Video", icon: Video },
+                      ].map(item => (
+                        <motion.button
+                          key={item.type}
+                          onClick={() => setMediaType(item.type as "none" | "image" | "video")}
+                          className={`p-2 rounded-sm border transition-all flex items-center justify-center gap-1 ${
+                            mediaType === item.type
+                              ? "border-primary bg-primary/10"
+                              : "border-border/50 hover:border-primary/30"
+                          }`}
+                          whileTap={{ scale: 0.98 }}
+                        >
+                          <item.icon className={`w-3 h-3 ${mediaType === item.type ? "text-primary" : "text-muted-foreground"}`} />
+                          <span className={`text-[10px] ${mediaType === item.type ? "text-foreground" : "text-muted-foreground"}`}>{item.label}</span>
+                        </motion.button>
+                      ))}
+                    </div>
+                    <AnimatePresence>
+                      {mediaType !== "none" && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          className="mt-2"
+                        >
+                          <Input
+                            placeholder={`Enter ${mediaType} URL...`}
+                            value={mediaUrl}
+                            onChange={(e) => setMediaUrl(e.target.value)}
+                            className="h-8 text-xs bg-background border-border/50"
+                          />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  {/* Inline Buttons */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[10px] text-muted-foreground">Inline Buttons (max 3)</label>
+                      <button
+                        onClick={addButton}
+                        disabled={inlineButtons.length >= 3}
+                        className="text-[10px] text-primary hover:underline disabled:opacity-50 disabled:no-underline flex items-center gap-0.5"
+                      >
+                        <Plus className="w-3 h-3" /> Add Button
+                      </button>
+                    </div>
+                    {inlineButtons.map((btn, i) => (
+                      <div key={btn.id} className="flex gap-1 mb-1">
+                        <Input
+                          placeholder="Button text"
+                          value={btn.text}
+                          onChange={(e) => {
+                            const updated = [...inlineButtons]
+                            updated[i].text = e.target.value
+                            setInlineButtons(updated)
+                          }}
+                          className="h-7 text-xs bg-background border-border/50 flex-1"
+                        />
+                        <Input
+                          placeholder="URL"
+                          value={btn.url}
+                          onChange={(e) => {
+                            const updated = [...inlineButtons]
+                            updated[i].url = e.target.value
+                            setInlineButtons(updated)
+                          }}
+                          className="h-7 text-xs bg-background border-border/50 flex-1"
+                        />
+                        <button
+                          onClick={() => setInlineButtons(inlineButtons.filter((_, idx) => idx !== i))}
+                          className="p-1.5 hover:bg-destructive/10 rounded-sm"
+                        >
+                          <Trash2 className="w-3 h-3 text-destructive" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </SettingsCard>
+            </motion.div>
+
+            {/* Scheduling Settings */}
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+              <SettingsCard
+                title="Scheduling Options"
+                description="Set up scheduled and recurring broadcasts"
+                icon={<Calendar className="w-4 h-4 text-yellow-500" />}
+              >
+                {/* Schedule Send */}
+                <SettingsRow label="Schedule for Later" description="Send at a specific date and time">
+                  <ToggleSwitch checked={scheduleEnabled} onCheckedChange={setScheduleEnabled} />
+                </SettingsRow>
+                <AnimatePresence>
+                  {scheduleEnabled && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="mt-2"
+                    >
+                      <Input
+                        type="datetime-local"
+                        value={scheduledAt}
+                        onChange={(e) => setScheduledAt(e.target.value)}
+                        className="h-8 text-xs bg-background border-border/50"
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Auto Delete */}
+                <SettingsRow label="Auto-Delete" description="Automatically delete after specified time">
+                  <ToggleSwitch checked={autoDeleteEnabled} onCheckedChange={setAutoDeleteEnabled} />
+                </SettingsRow>
+                <AnimatePresence>
+                  {autoDeleteEnabled && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="mt-2"
+                    >
+                      <Input
+                        type="datetime-local"
+                        value={scheduledDeleteAt}
+                        onChange={(e) => setScheduledDeleteAt(e.target.value)}
+                        className="h-8 text-xs bg-background border-border/50"
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Recurring */}
+                <SettingsRow label="Recurring Broadcast" description="Automatically repeat this broadcast">
+                  <ToggleSwitch checked={recurringEnabled} onCheckedChange={(v) => {
+                    setRecurringEnabled(v)
+                    if (!v) setRecurring("none")
+                  }} />
+                </SettingsRow>
+                <AnimatePresence>
+                  {recurringEnabled && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="mt-2"
+                    >
+                      <div className="grid grid-cols-3 gap-2">
+                        {(["daily", "weekly", "monthly"] as const).map(r => (
+                          <motion.button
+                            key={r}
+                            onClick={() => setRecurring(r)}
+                            className={`p-2 rounded-sm border transition-all text-center ${
+                              recurring === r
+                                ? "border-primary bg-primary/10"
+                                : "border-border/50 hover:border-primary/30"
+                            }`}
+                            whileTap={{ scale: 0.98 }}
+                          >
+                            <span className={`text-xs capitalize ${recurring === r ? "text-foreground" : "text-muted-foreground"}`}>{r}</span>
+                          </motion.button>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </SettingsCard>
+            </motion.div>
+
+            {/* Send Button */}
+            <motion.div className="flex justify-end" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }}>
+              <GlowButton onClick={handleSend} disabled={sending || !message.trim()}>
+                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                {sending ? "Sending..." : scheduleEnabled ? "Schedule Broadcast" : "Send Now"}
+              </GlowButton>
+            </motion.div>
+          </div>
+
+          {/* Right Sidebar - History */}
+          <div className="space-y-3">
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
+              <SettingsCard
+                title="Broadcast History"
+                description="Recent broadcasts"
+                icon={<Clock className="w-4 h-4 text-primary" />}
+              >
+                <div className="flex justify-end mb-2">
+                  <button onClick={fetchHistory} className="text-[10px] text-primary hover:underline flex items-center gap-0.5">
+                    <RefreshCw className="w-3 h-3" /> Refresh
+                  </button>
+                </div>
+
+                {history.length === 0 ? (
+                  <div className="text-center py-8">
+                    <Send className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+                    <p className="text-xs text-muted-foreground">No broadcasts yet</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
+                    {history.map((item, index) => (
+                      <motion.div
+                        key={item.id}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: index * 0.03 }}
+                        className="p-2 bg-background border border-border/50 rounded-sm"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs text-foreground line-clamp-2 mb-1">{item.message}</p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`px-1 py-0.5 text-[9px] rounded-sm border ${
+                                item.status === "sent" ? "bg-green-500/10 text-green-400 border-green-500/20" :
+                                item.status === "scheduled" ? "bg-yellow-500/10 text-yellow-400 border-yellow-500/20" :
+                                "bg-zinc-500/10 text-zinc-400 border-zinc-500/20"
+                              }`}>
+                                {item.status}
+                              </span>
+                              {item.recurring && item.recurring !== "none" && (
+                                <span className="px-1 py-0.5 text-[9px] bg-blue-500/10 text-blue-400 border border-blue-500/20 rounded-sm flex items-center gap-0.5">
+                                  <Repeat className="w-2.5 h-2.5" /> {item.recurring}
+                                </span>
+                              )}
+                              <span className="text-[9px] text-muted-foreground">{timeAgo(item.created_at)}</span>
+                            </div>
+                          </div>
+                          <HistoryMenu
+                            broadcast={item}
+                            onView={() => setViewBroadcast(item)}
+                            onCopy={() => handleCopy(item.message)}
+                            onResend={() => handleResend(item)}
+                            onDelete={() => setDeleteTarget(item)}
+                          />
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+                )}
+              </SettingsCard>
+            </motion.div>
+          </div>
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </>
   )
 }
 
-// History Menu
+// History menu component
 function HistoryMenu({
   broadcast,
-  onDelete,
-  onResend,
-  onCopy,
   onView,
+  onCopy,
+  onResend,
+  onDelete
 }: {
   broadcast: Broadcast
-  onDelete: (b: Broadcast) => void
-  onResend: (b: Broadcast) => void
-  onCopy: (msg: string) => void
-  onView: (b: Broadcast) => void
+  onView: () => void
+  onCopy: () => void
+  onResend: () => void
+  onDelete: () => void
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -205,31 +706,39 @@ function HistoryMenu({
     setOpen(v => !v)
   }
 
+  const items = [
+    { icon: Eye, label: "View Details", color: "text-primary", action: () => { onView(); setOpen(false) } },
+    { icon: Copy, label: "Copy Message", color: "text-blue-400", action: () => { onCopy(); setOpen(false) } },
+    { icon: Send, label: "Resend", color: "text-green-400", action: () => { onResend(); setOpen(false) } },
+    { icon: Trash2, label: "Delete", color: "text-red-400", action: () => { onDelete(); setOpen(false) } },
+  ]
+
   return (
-    <div ref={ref} className="relative z-10">
-      <button ref={btnRef} onClick={handleOpen} className="p-1 hover:bg-accent rounded-sm">
+    <div ref={ref} className="relative">
+      <button
+        ref={btnRef}
+        onClick={handleOpen}
+        className="p-1 hover:bg-accent rounded-sm transition-colors"
+      >
         <MoreVertical className="w-3.5 h-3.5 text-muted-foreground" />
       </button>
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: -4 }}
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.92 }}
             transition={{ duration: 0.12 }}
-            className="fixed w-44 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1"
-            style={{ top: pos.top, right: pos.right, boxShadow: "0 8px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(168,85,247,0.12)" }}
+            className="fixed w-36 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1"
+            style={{ top: pos.top, right: pos.right, boxShadow: "0 8px 32px rgba(0,0,0,0.4)" }}
           >
-            {[
-              { icon: Eye,    label: "View",  color: "text-primary",    action: () => { onView(broadcast); setOpen(false) } },
-              { icon: Copy,   label: "Copy",  color: "text-blue-400",   action: () => { onCopy(broadcast.message); setOpen(false) } },
-              { icon: Send,   label: "Resend",color: "text-green-400",  action: () => { onResend(broadcast); setOpen(false) } },
-              { icon: Trash2, label: "Delete",color: "text-red-400",    action: () => { onDelete(broadcast); setOpen(false) } },
-            ].map((item) => (
-              <button key={item.label} onClick={item.action}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-accent/60 transition-colors text-left"
+            {items.map((item) => (
+              <button
+                key={item.label}
+                onClick={item.action}
+                className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-accent/60 transition-colors text-left"
               >
-                <item.icon className={`w-3.5 h-3.5 ${item.color}`} />
+                <item.icon className={`w-3 h-3 ${item.color}`} />
                 <span className="text-xs text-foreground">{item.label}</span>
               </button>
             ))}
@@ -237,242 +746,5 @@ function HistoryMenu({
         )}
       </AnimatePresence>
     </div>
-  )
-}
-
-export default function BroadcastPage() {
-  const supabase = createClient()
-  const [message, setMessage] = useState("")
-  const [mediaType, setMediaType] = useState<"none" | "image" | "video">("none")
-  const [mediaUrl, setMediaUrl] = useState("")
-
-  const [scheduleEnabled, setScheduleEnabled] = useState(false)
-  const [scheduledAt, setScheduledAt] = useState("")
-  const [autoDeleteEnabled, setAutoDeleteEnabled] = useState(false)
-  const [scheduledDeleteAt, setScheduledDeleteAt] = useState("")
-  const [recurringEnabled, setRecurringEnabled] = useState(false)
-  const [recurring, setRecurring] = useState<"none" | "daily" | "weekly" | "monthly">("daily")
-
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
-  const [history, setHistory] = useState<Broadcast[]>([])
-  const [loadingHistory, setLoadingHistory] = useState(true)
-  const [viewBroadcast, setViewBroadcast] = useState<Broadcast | null>(null)
-  const [deleteBroadcast, setDeleteBroadcast] = useState<Broadcast | null>(null)
-  const [deleteLoading, setDeleteLoading] = useState(false)
-  const [userCount, setUserCount] = useState<number>(1)
-
-  const fetchHistory = useCallback(async () => {
-    setLoadingHistory(true)
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { setLoadingHistory(false); return }
-    const { data } = await supabase.from("broadcasts").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(50)
-    if (data) setHistory(data as Broadcast[])
-    setLoadingHistory(false)
-  }, [supabase])
-
-  const fetchUserCount = useCallback(async () => {
-    const { data: chanData } = await supabase.from("channels").select("user_id")
-    const { data: vidData } = await supabase.from("videos").select("user_id")
-    const unique = new Set([
-      ...(chanData ?? []).map((r: any) => r.user_id),
-      ...(vidData ?? []).map((r: any) => r.user_id),
-    ])
-    setUserCount(unique.size || 1)
-  }, [supabase])
-
-  useEffect(() => { fetchHistory(); fetchUserCount() }, [fetchHistory, fetchUserCount])
-
-  const handleSend = async () => {
-    if (!message.trim()) { setError("Message required"); return }
-    setSending(true); setError(null)
-
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { setError("Not authenticated"); setSending(false); return }
-
-    const { error: err } = await supabase.from("broadcasts").insert([{
-      user_id:            user.id,
-      message:            message.trim(),
-      media_type:         mediaType === "none" ? null : mediaType,
-      media_url:          mediaType !== "none" && mediaUrl ? mediaUrl : null,
-      buttons:            [],
-      target_type:        "all",
-      target_users:       [],
-      status:             scheduleEnabled ? "scheduled" : "sent",
-      recurring:          recurringEnabled ? recurring : "none",
-      sent_count:         userCount,
-      failed_count:       0,
-      scheduled_at:       scheduleEnabled && scheduledAt ? new Date(scheduledAt).toISOString() : null,
-      scheduled_delete_at: autoDeleteEnabled && scheduledDeleteAt ? new Date(scheduledDeleteAt).toISOString() : null,
-      sent_at:            scheduleEnabled ? null : new Date().toISOString(),
-    }])
-
-    setSending(false)
-    if (err) { setError(err.message); return }
-
-    setSuccessMsg("Broadcast scheduled!")
-    setTimeout(() => setSuccessMsg(null), 3000)
-    setMessage(""); setMediaUrl(""); setScheduleEnabled(false); setAutoDeleteEnabled(false); setRecurringEnabled(false)
-    fetchHistory()
-  }
-
-  const handleDelete = async () => {
-    if (!deleteBroadcast) return
-    setDeleteLoading(true)
-    const { error: err } = await supabase.from("broadcasts").delete().eq("id", deleteBroadcast.id)
-    setDeleteLoading(false)
-    if (!err) {
-      setHistory(prev => prev.filter(b => b.id !== deleteBroadcast.id))
-      setDeleteBroadcast(null)
-    }
-  }
-
-  const handleResend = (b: Broadcast) => {
-    setMessage(b.message)
-    setMediaType((b.media_type as any) ?? "none")
-    setMediaUrl(b.media_url ?? "")
-    if (b.recurring && b.recurring !== "none") {
-      setRecurringEnabled(true)
-      setRecurring(b.recurring as any)
-    }
-  }
-
-  return (
-    <>
-      <AnimatePresence>
-        {viewBroadcast && <ViewModal broadcast={viewBroadcast} onClose={() => setViewBroadcast(null)} />}
-        {deleteBroadcast && (
-          <DeleteModal broadcast={deleteBroadcast} onConfirm={handleDelete} onClose={() => setDeleteBroadcast(null)} loading={deleteLoading} />
-        )}
-      </AnimatePresence>
-
-      <div className="p-2 space-y-3">
-        {/* Compose */}
-        <motion.div className="rounded-sm bg-card border border-border/50 p-2 space-y-2" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Send className="w-4 h-4 text-primary" />
-              New Broadcast
-            </h3>
-            <button onClick={fetchHistory} className="p-1 hover:bg-accent rounded-sm">
-              <RefreshCw className="w-3.5 h-3.5 text-muted-foreground" />
-            </button>
-          </div>
-
-          {error && (
-            <div className="p-2 bg-red-500/10 border border-red-500/20 rounded-sm flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <p className="text-xs text-red-300">{error}</p>
-            </div>
-          )}
-          {successMsg && (
-            <div className="p-2 bg-green-500/10 border border-green-500/20 rounded-sm flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 text-green-400 shrink-0 mt-0.5" />
-              <p className="text-xs text-green-300">{successMsg}</p>
-            </div>
-          )}
-
-          <SettingsCard>
-            <SettingsRow label="Message" sublabel="Content to broadcast">
-              <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Enter message..."
-                className="w-full h-20 px-2 py-1 text-xs bg-background border border-border/50 rounded-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary"
-              />
-            </SettingsRow>
-
-            <SettingsRow label="Media" sublabel="Optional image or video">
-              <div className="flex gap-2 mb-2">
-                {["none", "image", "video"].map((type) => (
-                  <button key={type} onClick={() => setMediaType(type as any)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-sm border transition-all ${mediaType === type ? "bg-primary/15 border-primary/50 text-primary" : "border-border/50 bg-background"}`}
-                  >
-                    {type === "none" ? "None" : type === "image" ? "Image" : "Video"}
-                  </button>
-                ))}
-              </div>
-              {mediaType !== "none" && (
-                <Input placeholder="Enter URL..." value={mediaUrl} onChange={(e) => setMediaUrl(e.target.value)} className="text-xs" />
-              )}
-            </SettingsRow>
-
-            <SettingsRow label="Schedule Send" sublabel="Send at specific time">
-              <ToggleSwitch checked={scheduleEnabled} onChange={setScheduleEnabled} />
-              {scheduleEnabled && (
-                <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)}
-                  className="w-full mt-2 px-2 py-1 text-xs bg-background border border-border/50 rounded-sm text-foreground focus:outline-none focus:border-primary"
-                />
-              )}
-            </SettingsRow>
-
-            <SettingsRow label="Auto-Delete" sublabel="Remove after time">
-              <ToggleSwitch checked={autoDeleteEnabled} onChange={setAutoDeleteEnabled} />
-              {autoDeleteEnabled && (
-                <input type="datetime-local" value={scheduledDeleteAt} onChange={(e) => setScheduledDeleteAt(e.target.value)}
-                  className="w-full mt-2 px-2 py-1 text-xs bg-background border border-border/50 rounded-sm text-foreground focus:outline-none focus:border-primary"
-                />
-              )}
-            </SettingsRow>
-
-            <SettingsRow label="Recurring" sublabel="Auto-post repeatedly">
-              <ToggleSwitch checked={recurringEnabled} onChange={setRecurringEnabled} />
-              {recurringEnabled && (
-                <select value={recurring} onChange={(e) => setRecurring(e.target.value as any)}
-                  className="w-full mt-2 px-2 py-1 text-xs bg-background border border-border/50 rounded-sm text-foreground focus:outline-none focus:border-primary"
-                >
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                </select>
-              )}
-            </SettingsRow>
-
-            <div className="flex gap-2 pt-2">
-              <button onClick={handleSend} disabled={sending}
-                className="flex-1 h-8 bg-primary hover:bg-primary/90 text-white text-xs rounded-sm flex items-center justify-center gap-2 disabled:opacity-60"
-              >
-                {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                {scheduleEnabled ? "Schedule" : "Send"}
-              </button>
-            </div>
-          </SettingsCard>
-        </motion.div>
-
-        {/* History */}
-        <motion.div className="rounded-sm bg-card border border-border/50 p-2" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <h3 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-primary" />
-            History
-          </h3>
-          {loadingHistory ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="h-12 bg-zinc-800/50 rounded-sm animate-pulse" />
-              ))}
-            </div>
-          ) : history.length === 0 ? (
-            <div className="py-8 text-center">
-              <Send className="w-8 h-8 text-muted-foreground/40 mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No broadcasts yet</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {history.map((item) => (
-                <div key={item.id} className="p-2 bg-background border border-border/50 rounded-sm flex items-start justify-between hover:border-primary/30 transition-colors">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs text-foreground line-clamp-1">{item.message}</p>
-                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                      <StatusBadge status={item.status} />
-                      {item.recurring && item.recurring !== "none" && <RecurringBadge recurring={item.recurring} />}
-                      <span className="text-[10px] text-muted-foreground">{item.sent_count.toLocaleString()} sent • {timeAgo(item.created_at)}</span>
-                    </div>
-                  </div>
-                  <HistoryMenu broadcast={item} onDelete={(b) => setDeleteBroadcast(b)} onResend={handleResend} onCopy={(msg) => navigator.clipboard.writeText(msg)} onView={(b) => setViewBroadcast(b)} />
-                </div>
-              ))}
-            </div>
-          )}
-        </motion.div>
-      </div>
-    </>
   )
 }
