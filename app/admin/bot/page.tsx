@@ -27,6 +27,7 @@ interface BotSettings {
   webhook_url: string
   mini_app_url: string
   is_connected: boolean
+  welcome_message: string
 }
 
 const defaults: BotSettings = {
@@ -35,6 +36,7 @@ const defaults: BotSettings = {
   webhook_url: "",
   mini_app_url: "",
   is_connected: false,
+  welcome_message: "Welcome, {name}! 👋\n\nYou are now registered and will receive updates.",
 }
 
 export default function BotSettingsPage() {
@@ -97,14 +99,15 @@ export default function BotSettingsPage() {
 
   const fetchTelegramUsers = useCallback(async () => {
     try {
-      const { count } = await supabase
-        .from("telegram_users")
-        .select("id", { count: "exact", head: true })
-      setTelegramUserCount(count || 0)
+      const res = await fetch("/api/telegram/users")
+      if (res.ok) {
+        const json = await res.json()
+        setTelegramUserCount(json.count ?? 0)
+      }
     } catch (err) {
       console.error("[v0] Error fetching telegram users:", err)
     }
-  }, [supabase])
+  }, [])
 
   useEffect(() => { 
     fetchSettings()
@@ -375,6 +378,19 @@ export default function BotSettingsPage() {
                 className="w-full h-8 pl-8 pr-3 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
               />
             </div>
+          </SettingsField>
+
+          <SettingsField label="Welcome Message">
+            <textarea
+              value={settings.welcome_message}
+              onChange={(e) => setSettings({ ...settings, welcome_message: e.target.value })}
+              placeholder="Welcome, {name}! You are now registered..."
+              rows={4}
+              className="w-full px-3 py-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground resize-none leading-relaxed"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">
+              Use <code className="bg-muted px-1 rounded-sm">{"{name}"}</code>, <code className="bg-muted px-1 rounded-sm">{"{first_name}"}</code>, or <code className="bg-muted px-1 rounded-sm">{"{username}"}</code> as placeholders.
+            </p>
           </SettingsField>
         </SettingsCard>
       </motion.div>

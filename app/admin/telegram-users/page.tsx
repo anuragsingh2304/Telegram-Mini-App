@@ -4,7 +4,6 @@ export const dynamic = "force-dynamic"
 
 import { motion } from "framer-motion"
 import { useState, useEffect, useCallback } from "react"
-import { createClient } from "@/lib/supabase/client"
 import { Users, Search, RefreshCw, Loader2 } from "lucide-react"
 
 interface TelegramUser {
@@ -16,25 +15,29 @@ interface TelegramUser {
   is_premium: boolean
   language_code: string | null
   joined_at: string
-  last_interaction: string
+  last_active_at: string
 }
 
 export default function TelegramUsersPage() {
   const [users, setUsers] = useState<TelegramUser[]>([])
+  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
-  const supabase = createClient()
 
   const fetchUsers = useCallback(async () => {
     setLoading(true)
-    const { data, error } = await supabase
-      .from("telegram_users")
-      .select("*")
-      .order("joined_at", { ascending: false })
-      .limit(100)
-    if (!error && data) setUsers(data as TelegramUser[])
+    try {
+      const res = await fetch("/api/telegram/users?limit=200")
+      if (res.ok) {
+        const json = await res.json()
+        setUsers(json.users ?? [])
+        setTotal(json.count ?? 0)
+      }
+    } catch (err) {
+      console.error("[v0] fetchUsers error:", err)
+    }
     setLoading(false)
-  }, [supabase])
+  }, [])
 
   useEffect(() => {
     fetchUsers()
@@ -59,7 +62,7 @@ export default function TelegramUsersPage() {
           <Users className="w-5 h-5 text-primary" />
           <h1 className="text-lg font-bold text-foreground">Telegram Users</h1>
           <span className="px-2 py-0.5 text-xs font-medium bg-primary/10 text-primary rounded-sm">
-            {filtered.length}
+            {total}
           </span>
         </div>
         <button
@@ -145,7 +148,7 @@ export default function TelegramUsersPage() {
                     {new Date(user.joined_at).toLocaleDateString()}
                   </td>
                   <td className="px-2 py-2 text-muted-foreground">
-                    {new Date(user.last_interaction).toLocaleDateString()}
+                    {new Date(user.last_active_at).toLocaleDateString()}
                   </td>
                 </motion.tr>
               ))}

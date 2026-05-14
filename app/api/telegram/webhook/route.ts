@@ -38,17 +38,22 @@ function getSupabase() {
   return createClient(url, key, { auth: { persistSession: false } })
 }
 
-// ── fetch bot token from bot_settings table ──────────────────────────────────
-async function getBotToken(supabase: ReturnType<typeof createClient>): Promise<string | null> {
-  const { data } = await supabase
+// ── fetch bot config from bot_settings table ─────────────────────────────────
+async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<{ token: string; welcome: string } | null> {
+  const { data, error } = await supabase
     .from("bot_settings")
-    .select("bot_token")
+    .select("bot_token, welcome_message")
     .not("bot_token", "is", null)
     .neq("bot_token", "")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
-  return data?.bot_token ?? null
+  if (error) console.error("[v0] getBotConfig error:", error.message)
+  if (!data?.bot_token) return null
+  return {
+    token: data.bot_token,
+    welcome: data.welcome_message || "Welcome! You have successfully started the bot.",
+  }
 }
 
 // ── send a message via Telegram Bot API ─────────────────────────────────────
@@ -88,12 +93,13 @@ async function upsertUser(
         is_bot: from.is_bot ?? false,
         is_premium: from.is_premium ?? false,
         language_code: from.language_code ?? null,
-        last_interaction: now,
+        last_active_at: now,   // correct column name
+        last_interaction: now, // alias column
       },
       { onConflict: "telegram_id" },
     )
   if (error) {
-    console.error("[v0] upsertUser error:", error.message, error.details)
+    console.error("[v0] upsertUser error:", error.message, error.details, error.hint)
   }
   return error
 }
@@ -136,28 +142,30 @@ export async function POST(req: Request) {
       console.error("[v0] DB write failed but continuing")
     }
 
-    // Fetch bot token to send replies
-    const token = await getBotToken(supabase)
-    if (!token) {
-      console.error("[v0] No bot token found in bot_settings")
+    // Fetch bot config (token + welcome message set by admin)
+    const config = await getBotConfig(supabase)
+    if (!config) {
+      console.error("[v0] No bot config found in bot_settings — save token in Admin > Bot Settings")
       return Response.json({ ok: true })
     }
 
     // Handle /start
     if (text === "/start" || text.startsWith("/start ")) {
       const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
-      const greeting = newUser
-        ? `👋 Welcome, <b>${name}</b>!\n\nYou have successfully started the bot. You are now registered and will receive updates.`
-        : `👋 Welcome back, <b>${name}</b>!\n\nGood to see you again.`
-
-      await sendMessage(token, chatId, greeting)
-      console.log(`[v0] /start handled for ${name} (${from.id}), newUser=${newUser}`)
+      // Use admin-configured welcome message; replace {name} placeholder
+      const welcomeText = config.welcome
+        .replace(/\{name\}/gi, name)
+        .replace(/\{first_name\}/gi, from.first_name)
+        .replace(/\{username\}/gi, from.username ? `@${from.username}` : from.first_name)
+      const greeting = newUser ? welcomeText : `Welcome back, <b>${name}</b>! 👋`
+      await sendMessage(config.token, chatId, greeting)
+      console.log(`[v0] /start → ${name} (id:${from.id}) newUser=${newUser}`)
       return Response.json({ ok: true })
     }
 
     // Handle /help
     if (text === "/help") {
-      await sendMessage(token, chatId,
+      await sendMessage(config.token, chatId,
         "ℹ️ <b>Available Commands</b>\n\n" +
         "/start — Start the bot\n" +
         "/help — Show this help message",
@@ -166,7 +174,7 @@ export async function POST(req: Request) {
     }
 
     // Default reply for any other message
-    await sendMessage(token, chatId,
+    await sendMessage(config.token, chatId,
       "✅ Message received! Use /help for available commands.",
     )
 
