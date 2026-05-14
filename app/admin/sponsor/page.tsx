@@ -1,129 +1,159 @@
 "use client"
 
 import { motion, AnimatePresence } from "framer-motion"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { SettingsCard, SettingsRow } from "@/components/settings-card"
 import { GlowButton } from "@/components/glow-button"
 import { ToggleSwitch } from "@/components/toggle-switch"
+import { createClient } from "@/lib/supabase/client"
+import type { Sponsor } from "@/lib/types/database"
 import {
   UserPlus,
-  Link2,
   Lock,
   Globe,
   Users,
   MessageSquare,
   Plus,
   Trash2,
-  Edit2,
   CheckCircle,
   XCircle,
   Eye,
-  Save,
   ExternalLink,
   Shield,
-  Crown
+  Crown,
+  Loader2,
+  Save
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 
-interface SponsorChannel {
-  id: string
-  name: string
-  url: string
-  type: "channel" | "group"
-  visibility: "public" | "private"
-  isRequired: boolean
-  isActive: boolean
-  members: number
-  joinMessage: string
-}
-
-const mockChannels: SponsorChannel[] = [
-  {
-    id: "1",
-    name: "Main Channel",
-    url: "https://t.me/mainchannel",
-    type: "channel",
-    visibility: "public",
-    isRequired: true,
-    isActive: true,
-    members: 15420,
-    joinMessage: "Join our main channel to continue"
-  },
-  {
-    id: "2",
-    name: "Premium Group",
-    url: "https://t.me/+abc123xyz",
-    type: "group",
-    visibility: "private",
-    isRequired: true,
-    isActive: true,
-    members: 2340,
-    joinMessage: "Join our premium group for exclusive content"
-  },
-  {
-    id: "3",
-    name: "Updates Channel",
-    url: "https://t.me/updates",
-    type: "channel",
-    visibility: "public",
-    isRequired: false,
-    isActive: false,
-    members: 8900,
-    joinMessage: "Stay updated with latest news"
-  },
-]
-
 export default function SponsorPage() {
-  const [channels, setChannels] = useState(mockChannels)
+  const [sponsors, setSponsors] = useState<Sponsor[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [showAddForm, setShowAddForm] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
   const [forceJoinEnabled, setForceJoinEnabled] = useState(true)
   const [showJoinMessage, setShowJoinMessage] = useState(true)
   
-  const [newChannel, setNewChannel] = useState({
+  const [newSponsor, setNewSponsor] = useState({
     name: "",
     url: "",
     type: "channel" as "channel" | "group",
     visibility: "public" as "public" | "private",
-    isRequired: true,
-    joinMessage: ""
+    is_required: true,
+    join_message: ""
   })
 
-  const handleAddChannel = () => {
-    if (newChannel.name && newChannel.url) {
-      setChannels([
-        ...channels,
-        {
-          ...newChannel,
-          id: Date.now().toString(),
-          isActive: true,
-          members: 0
-        }
-      ])
-      setNewChannel({
+  const supabase = createClient()
+
+  useEffect(() => {
+    fetchSponsors()
+  }, [])
+
+  const fetchSponsors = async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return
+
+      const { data, error } = await supabase
+        .from("sponsors")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+      setSponsors(data || [])
+    } catch (error) {
+      console.error("Error fetching sponsors:", error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleAddSponsor = async () => {
+    if (!newSponsor.name || !newSponsor.url) {
+      alert("Please fill in the name and URL")
+      return
+    }
+
+    setSaving(true)
+    try {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error("Not authenticated")
+
+      const { data, error } = await supabase
+        .from("sponsors")
+        .insert({
+          ...newSponsor,
+          is_active: true,
+          members_count: 0,
+          user_id: user.id
+        })
+        .select()
+        .single()
+
+      if (error) throw error
+      
+      setSponsors([data, ...sponsors])
+      setNewSponsor({
         name: "",
         url: "",
         type: "channel",
         visibility: "public",
-        isRequired: true,
-        joinMessage: ""
+        is_required: true,
+        join_message: ""
       })
       setShowAddForm(false)
+    } catch (error) {
+      console.error("Error adding sponsor:", error)
+      alert("Error adding sponsor")
+    } finally {
+      setSaving(false)
     }
   }
 
-  const toggleChannelActive = (id: string) => {
-    setChannels(channels.map(ch => 
-      ch.id === id ? { ...ch, isActive: !ch.isActive } : ch
-    ))
+  const toggleSponsorActive = async (id: string, isActive: boolean) => {
+    try {
+      const { error } = await supabase
+        .from("sponsors")
+        .update({ is_active: !isActive })
+        .eq("id", id)
+
+      if (error) throw error
+      setSponsors(sponsors.map(s => 
+        s.id === id ? { ...s, is_active: !isActive } : s
+      ))
+    } catch (error) {
+      console.error("Error toggling sponsor:", error)
+    }
   }
 
-  const deleteChannel = (id: string) => {
-    setChannels(channels.filter(ch => ch.id !== id))
+  const deleteSponsor = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this sponsor?")) return
+
+    try {
+      const { error } = await supabase
+        .from("sponsors")
+        .delete()
+        .eq("id", id)
+
+      if (error) throw error
+      setSponsors(sponsors.filter(s => s.id !== id))
+    } catch (error) {
+      console.error("Error deleting sponsor:", error)
+    }
   }
 
-  const activeCount = channels.filter(ch => ch.isActive).length
-  const requiredCount = channels.filter(ch => ch.isRequired && ch.isActive).length
+  const activeCount = sponsors.filter(s => s.is_active).length
+  const requiredCount = sponsors.filter(s => s.is_required && s.is_active).length
+  const totalMembers = sponsors.reduce((acc, s) => acc + s.members_count, 0)
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="w-6 h-6 animate-spin text-primary" />
+      </div>
+    )
+  }
 
   return (
     <div className="p-2 space-y-3">
@@ -134,10 +164,10 @@ export default function SponsorPage() {
         animate={{ opacity: 1, y: 0 }}
       >
         {[
-          { label: "Total Sponsors", value: channels.length, icon: Users, color: "text-primary" },
+          { label: "Total Sponsors", value: sponsors.length, icon: Users, color: "text-primary" },
           { label: "Active", value: activeCount, icon: CheckCircle, color: "text-green-500" },
           { label: "Required", value: requiredCount, icon: Shield, color: "text-yellow-500" },
-          { label: "Total Members", value: "26.6K", icon: Crown, color: "text-violet-400" },
+          { label: "Total Members", value: totalMembers.toLocaleString(), icon: Crown, color: "text-violet-400" },
         ].map((stat) => (
           <div
             key={stat.label}
@@ -157,7 +187,7 @@ export default function SponsorPage() {
       </motion.div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        {/* Channels List */}
+        {/* Sponsors List */}
         <div className="lg:col-span-2 space-y-3">
           {/* Global Settings */}
           <motion.div
@@ -191,7 +221,7 @@ export default function SponsorPage() {
             </SettingsCard>
           </motion.div>
 
-          {/* Add Channel Form */}
+          {/* Add Sponsor Form */}
           <AnimatePresence>
             {showAddForm && (
               <motion.div
@@ -210,8 +240,8 @@ export default function SponsorPage() {
                       <label className="text-[10px] text-muted-foreground mb-1 block">Channel/Group Name</label>
                       <Input
                         placeholder="e.g., Main Channel"
-                        value={newChannel.name}
-                        onChange={(e) => setNewChannel({ ...newChannel, name: e.target.value })}
+                        value={newSponsor.name}
+                        onChange={(e) => setNewSponsor({ ...newSponsor, name: e.target.value })}
                         className="h-8 text-xs bg-background border-border/50"
                       />
                     </div>
@@ -221,8 +251,8 @@ export default function SponsorPage() {
                       <label className="text-[10px] text-muted-foreground mb-1 block">Telegram URL</label>
                       <Input
                         placeholder="https://t.me/yourchannel or https://t.me/+invitecode"
-                        value={newChannel.url}
-                        onChange={(e) => setNewChannel({ ...newChannel, url: e.target.value })}
+                        value={newSponsor.url}
+                        onChange={(e) => setNewSponsor({ ...newSponsor, url: e.target.value })}
                         className="h-8 text-xs bg-background border-border/50"
                       />
                     </div>
@@ -238,19 +268,19 @@ export default function SponsorPage() {
                           ].map(item => (
                             <motion.button
                               key={item.type}
-                              onClick={() => setNewChannel({ ...newChannel, type: item.type as "channel" | "group" })}
+                              onClick={() => setNewSponsor({ ...newSponsor, type: item.type as "channel" | "group" })}
                               className={`p-2 rounded-sm border transition-all flex items-center justify-center gap-1 ${
-                                newChannel.type === item.type
+                                newSponsor.type === item.type
                                   ? "border-primary bg-primary/10"
                                   : "border-border/50 hover:border-primary/30"
                               }`}
                               whileTap={{ scale: 0.98 }}
                             >
                               <item.icon className={`w-3 h-3 ${
-                                newChannel.type === item.type ? "text-primary" : "text-muted-foreground"
+                                newSponsor.type === item.type ? "text-primary" : "text-muted-foreground"
                               }`} />
                               <span className={`text-[10px] ${
-                                newChannel.type === item.type ? "text-foreground" : "text-muted-foreground"
+                                newSponsor.type === item.type ? "text-foreground" : "text-muted-foreground"
                               }`}>{item.label}</span>
                             </motion.button>
                           ))}
@@ -266,19 +296,19 @@ export default function SponsorPage() {
                           ].map(item => (
                             <motion.button
                               key={item.type}
-                              onClick={() => setNewChannel({ ...newChannel, visibility: item.type as "public" | "private" })}
+                              onClick={() => setNewSponsor({ ...newSponsor, visibility: item.type as "public" | "private" })}
                               className={`p-2 rounded-sm border transition-all flex items-center justify-center gap-1 ${
-                                newChannel.visibility === item.type
+                                newSponsor.visibility === item.type
                                   ? "border-primary bg-primary/10"
                                   : "border-border/50 hover:border-primary/30"
                               }`}
                               whileTap={{ scale: 0.98 }}
                             >
                               <item.icon className={`w-3 h-3 ${
-                                newChannel.visibility === item.type ? "text-primary" : "text-muted-foreground"
+                                newSponsor.visibility === item.type ? "text-primary" : "text-muted-foreground"
                               }`} />
                               <span className={`text-[10px] ${
-                                newChannel.visibility === item.type ? "text-foreground" : "text-muted-foreground"
+                                newSponsor.visibility === item.type ? "text-foreground" : "text-muted-foreground"
                               }`}>{item.label}</span>
                             </motion.button>
                           ))}
@@ -291,8 +321,8 @@ export default function SponsorPage() {
                       <label className="text-[10px] text-muted-foreground mb-1 block">Custom Join Message</label>
                       <textarea
                         placeholder="Enter the message shown to users when they need to join..."
-                        value={newChannel.joinMessage}
-                        onChange={(e) => setNewChannel({ ...newChannel, joinMessage: e.target.value })}
+                        value={newSponsor.join_message}
+                        onChange={(e) => setNewSponsor({ ...newSponsor, join_message: e.target.value })}
                         className="w-full h-16 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
                       />
                     </div>
@@ -304,8 +334,8 @@ export default function SponsorPage() {
                         <p className="text-[10px] text-muted-foreground">User must join this to access content</p>
                       </div>
                       <ToggleSwitch
-                        checked={newChannel.isRequired}
-                        onCheckedChange={(checked) => setNewChannel({ ...newChannel, isRequired: checked })}
+                        checked={newSponsor.is_required}
+                        onCheckedChange={(checked) => setNewSponsor({ ...newSponsor, is_required: checked })}
                       />
                     </div>
 
@@ -314,8 +344,8 @@ export default function SponsorPage() {
                       <GlowButton variant="outline" className="flex-1" onClick={() => setShowAddForm(false)}>
                         Cancel
                       </GlowButton>
-                      <GlowButton className="flex-1" onClick={handleAddChannel}>
-                        <Plus className="w-4 h-4" />
+                      <GlowButton className="flex-1" onClick={handleAddSponsor} disabled={saving}>
+                        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                         Add Sponsor
                       </GlowButton>
                     </div>
@@ -325,7 +355,7 @@ export default function SponsorPage() {
             )}
           </AnimatePresence>
 
-          {/* Channels List */}
+          {/* Sponsors List */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -348,102 +378,103 @@ export default function SponsorPage() {
                 </motion.button>
               )}
 
-              <div className="space-y-2">
-                {channels.map((channel, index) => (
-                  <motion.div
-                    key={channel.id}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: index * 0.05 }}
-                    className={`p-2 bg-background border rounded-sm transition-all ${
-                      channel.isActive 
-                        ? "border-border/50" 
-                        : "border-border/30 opacity-60"
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      {/* Icon */}
-                      <div className={`p-1.5 rounded-sm shrink-0 ${
-                        channel.visibility === "private" ? "bg-yellow-500/10" : "bg-primary/10"
-                      }`}>
-                        {channel.visibility === "private" ? (
-                          <Lock className="w-3.5 h-3.5 text-yellow-500" />
-                        ) : (
-                          <Globe className="w-3.5 h-3.5 text-primary" />
-                        )}
-                      </div>
-
-                      {/* Info */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          <p className="text-xs font-medium text-foreground truncate">{channel.name}</p>
-                          {channel.isRequired && (
-                            <span className="shrink-0 px-1 py-0.5 text-[9px] bg-primary/10 text-primary rounded-sm">Required</span>
+              {sponsors.length === 0 ? (
+                <div className="text-center py-8">
+                  <UserPlus className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
+                  <p className="text-xs text-muted-foreground">No sponsors added yet</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {sponsors.map((sponsor, index) => (
+                    <motion.div
+                      key={sponsor.id}
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: index * 0.05 }}
+                      className={`p-2 bg-background border rounded-sm transition-all ${
+                        sponsor.is_active 
+                          ? "border-border/50" 
+                          : "border-border/30 opacity-60"
+                      }`}
+                    >
+                      <div className="flex items-start gap-2">
+                        {/* Icon */}
+                        <div className={`p-1.5 rounded-sm shrink-0 ${
+                          sponsor.visibility === "private" ? "bg-yellow-500/10" : "bg-primary/10"
+                        }`}>
+                          {sponsor.visibility === "private" ? (
+                            <Lock className="w-3.5 h-3.5 text-yellow-500" />
+                          ) : (
+                            <Globe className="w-3.5 h-3.5 text-primary" />
                           )}
-                          <span className={`shrink-0 px-1 py-0.5 text-[9px] rounded-sm ${
-                            channel.type === "channel" ? "bg-blue-500/10 text-blue-500" : "bg-green-500/10 text-green-500"
-                          }`}>
-                            {channel.type}
-                          </span>
                         </div>
-                        <p className="text-[10px] text-muted-foreground truncate">{channel.url}</p>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                            <Users className="w-3 h-3" />
-                            {channel.members.toLocaleString()}
-                          </span>
-                          <span className={`text-[10px] flex items-center gap-0.5 ${
-                            channel.isActive ? "text-green-500" : "text-muted-foreground"
-                          }`}>
-                            {channel.isActive ? (
-                              <><CheckCircle className="w-3 h-3" /> Active</>
-                            ) : (
-                              <><XCircle className="w-3 h-3" /> Inactive</>
+
+                        {/* Info */}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <p className="text-xs font-medium text-foreground truncate">{sponsor.name}</p>
+                            {sponsor.is_required && (
+                              <span className="shrink-0 px-1 py-0.5 text-[9px] bg-primary/10 text-primary rounded-sm">Required</span>
                             )}
-                          </span>
+                            <span className={`shrink-0 px-1 py-0.5 text-[9px] rounded-sm ${
+                              sponsor.type === "channel" ? "bg-blue-500/10 text-blue-500" : "bg-green-500/10 text-green-500"
+                            }`}>
+                              {sponsor.type}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-muted-foreground truncate">{sponsor.url}</p>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                              <Users className="w-3 h-3" />
+                              {sponsor.members_count.toLocaleString()}
+                            </span>
+                            <span className={`text-[10px] flex items-center gap-0.5 ${
+                              sponsor.is_active ? "text-green-500" : "text-muted-foreground"
+                            }`}>
+                              {sponsor.is_active ? (
+                                <><CheckCircle className="w-3 h-3" /> Active</>
+                              ) : (
+                                <><XCircle className="w-3 h-3" /> Inactive</>
+                              )}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          <ToggleSwitch
+                            checked={sponsor.is_active}
+                            onCheckedChange={() => toggleSponsorActive(sponsor.id, sponsor.is_active)}
+                            size="sm"
+                          />
+                          <button
+                            onClick={() => window.open(sponsor.url, "_blank")}
+                            className="p-1.5 hover:bg-accent rounded-sm transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
+                          </button>
+                          <button
+                            onClick={() => deleteSponsor(sponsor.id)}
+                            className="p-1.5 hover:bg-destructive/10 rounded-sm transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-destructive" />
+                          </button>
                         </div>
                       </div>
 
-                      {/* Actions */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        <ToggleSwitch
-                          checked={channel.isActive}
-                          onCheckedChange={() => toggleChannelActive(channel.id)}
-                          size="sm"
-                        />
-                        <button
-                          onClick={() => setEditingId(channel.id)}
-                          className="p-1.5 hover:bg-accent rounded-sm transition-colors"
-                        >
-                          <Edit2 className="w-3.5 h-3.5 text-muted-foreground" />
-                        </button>
-                        <button
-                          onClick={() => window.open(channel.url, "_blank")}
-                          className="p-1.5 hover:bg-accent rounded-sm transition-colors"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
-                        </button>
-                        <button
-                          onClick={() => deleteChannel(channel.id)}
-                          className="p-1.5 hover:bg-destructive/10 rounded-sm transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 text-destructive" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Join Message Preview */}
-                    {channel.joinMessage && (
-                      <div className="mt-2 p-1.5 bg-muted/50 rounded-sm">
-                        <p className="text-[10px] text-muted-foreground">
-                          <MessageSquare className="w-3 h-3 inline mr-1" />
-                          {channel.joinMessage}
-                        </p>
-                      </div>
-                    )}
-                  </motion.div>
-                ))}
-              </div>
+                      {/* Join Message Preview */}
+                      {sponsor.join_message && (
+                        <div className="mt-2 p-1.5 bg-muted/50 rounded-sm">
+                          <p className="text-[10px] text-muted-foreground">
+                            <MessageSquare className="w-3 h-3 inline mr-1" />
+                            {sponsor.join_message}
+                          </p>
+                        </div>
+                      )}
+                    </motion.div>
+                  ))}
+                </div>
+              )}
             </SettingsCard>
           </motion.div>
         </div>
@@ -473,74 +504,55 @@ export default function SponsorPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  {channels.filter(ch => ch.isRequired && ch.isActive).map(channel => (
+                  {sponsors.filter(s => s.is_required && s.is_active).slice(0, 3).map((sponsor) => (
                     <div
-                      key={channel.id}
-                      className="flex items-center justify-between p-1.5 bg-muted/50 rounded-sm"
+                      key={sponsor.id}
+                      className="flex items-center gap-2 p-1.5 bg-muted/50 rounded-sm"
                     >
-                      <div className="flex items-center gap-1.5">
-                        {channel.visibility === "private" ? (
-                          <Lock className="w-3 h-3 text-yellow-500" />
+                      <div className="w-6 h-6 rounded-sm bg-primary/20 flex items-center justify-center">
+                        {sponsor.type === "channel" ? (
+                          <Users className="w-3 h-3 text-primary" />
                         ) : (
-                          <Globe className="w-3 h-3 text-primary" />
+                          <MessageSquare className="w-3 h-3 text-primary" />
                         )}
-                        <span className="text-[10px] font-medium text-foreground">{channel.name}</span>
                       </div>
-                      <button className="px-2 py-0.5 text-[9px] bg-primary text-primary-foreground rounded-sm">
-                        Join
-                      </button>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-[10px] font-medium text-foreground truncate">{sponsor.name}</p>
+                      </div>
+                      <span className="text-[9px] text-primary">Join</span>
                     </div>
                   ))}
+
+                  {sponsors.filter(s => s.is_required && s.is_active).length === 0 && (
+                    <p className="text-[10px] text-muted-foreground text-center py-2">
+                      No required sponsors
+                    </p>
+                  )}
                 </div>
 
-                <button className="w-full mt-3 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                  Check Membership
-                </button>
+                <div className="mt-3 pt-2 border-t border-border/50">
+                  <GlowButton size="sm" className="w-full" disabled>
+                    <CheckCircle className="w-3.5 h-3.5" />
+                    Verify Membership
+                  </GlowButton>
+                </div>
               </div>
             </SettingsCard>
           </motion.div>
 
-          {/* Default Messages */}
+          {/* Tips */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
           >
-            <SettingsCard
-              title="Default Messages"
-              description="Set default messages for force join"
-            >
-              <div className="space-y-2">
-                <div>
-                  <label className="text-[10px] text-muted-foreground mb-1 block">Welcome Message</label>
-                  <textarea
-                    placeholder="Message shown when user needs to join..."
-                    defaultValue="Please join our channels to access exclusive content and stay updated!"
-                    className="w-full h-16 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-muted-foreground mb-1 block">Success Message</label>
-                  <textarea
-                    placeholder="Message shown after successful verification..."
-                    defaultValue="Thank you for joining! You now have full access to all content."
-                    className="w-full h-16 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-muted-foreground mb-1 block">Error Message</label>
-                  <textarea
-                    placeholder="Message shown if user hasn't joined..."
-                    defaultValue="You haven't joined all required channels. Please join and try again."
-                    className="w-full h-16 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
-                  />
-                </div>
+            <SettingsCard title="Tips">
+              <div className="space-y-2 text-[10px] text-muted-foreground">
+                <p>- For private channels/groups, use invite links (t.me/+...)</p>
+                <p>- Required sponsors must be joined before accessing content</p>
+                <p>- Optional sponsors will be suggested but not enforced</p>
+                <p>- Use custom join messages to explain why users should join</p>
               </div>
-
-              <GlowButton className="w-full mt-3" size="sm">
-                <Save className="w-3.5 h-3.5" />
-                Save Messages
-              </GlowButton>
             </SettingsCard>
           </motion.div>
         </div>
