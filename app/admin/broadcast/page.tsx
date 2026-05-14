@@ -80,16 +80,18 @@ export default function BroadcastPage() {
     setLoading(false)
   }, [supabase])
 
-  // Fetch user count
+  // Fetch telegram user count (real broadcast targets)
   const fetchUserCount = useCallback(async () => {
-    const { data: chanData } = await supabase.from("channels").select("user_id")
-    const { data: vidData } = await supabase.from("videos").select("user_id")
-    const unique = new Set([
-      ...(chanData ?? []).map((r: { user_id: string }) => r.user_id),
-      ...(vidData ?? []).map((r: { user_id: string }) => r.user_id),
-    ])
-    setUserCount(unique.size || 0)
-  }, [supabase])
+    try {
+      const res = await fetch("/api/telegram/users")
+      if (res.ok) {
+        const json = await res.json()
+        setUserCount(json.count ?? 0)
+      }
+    } catch {
+      setUserCount(0)
+    }
+  }, [])
 
   useEffect(() => {
     fetchHistory()
@@ -107,6 +109,9 @@ export default function BroadcastPage() {
     const { data: { user }, error: authErr } = await supabase.auth.getUser()
     if (!user || authErr) { showToast("error", "Not authenticated."); setSending(false); return }
 
+    const isScheduled = scheduleEnabled && !!scheduledAt
+
+    // 1. Insert broadcast record
     const payload = {
       user_id: user.id,
       message: message.trim(),
@@ -115,34 +120,69 @@ export default function BroadcastPage() {
       buttons: inlineButtons,
       target_type: broadcastType,
       target_users: broadcastType === "specific" ? selectedUsers : [],
-      status: scheduleEnabled && scheduledAt ? "scheduled" : "sent",
+      status: isScheduled ? "scheduled" : "sent",
       recurring: recurringEnabled ? recurring : "none",
-      sent_count: broadcastType === "all" ? (userCount ?? 0) : selectedUsers.length,
+      sent_count: 0,
       failed_count: 0,
-      scheduled_at: scheduleEnabled && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+      scheduled_at: isScheduled ? new Date(scheduledAt).toISOString() : null,
       scheduled_delete_at: autoDeleteEnabled && scheduledDeleteAt ? new Date(scheduledDeleteAt).toISOString() : null,
-      sent_at: scheduleEnabled ? null : new Date().toISOString(),
+      sent_at: isScheduled ? null : new Date().toISOString(),
     }
 
-    const { error } = await supabase.from("broadcasts").insert([payload])
-    setSending(false)
+    const { data: insertedBroadcast, error: insertErr } = await supabase
+      .from("broadcasts")
+      .insert([payload])
+      .select()
+      .single()
 
-    if (error) {
-      showToast("error", "Failed to send broadcast.")
+    if (insertErr || !insertedBroadcast) {
+      showToast("error", "Failed to create broadcast record.")
+      setSending(false)
+      return
+    }
+
+    // 2. If not scheduled, send immediately via Telegram API
+    if (!isScheduled) {
+      try {
+        const res = await fetch("/api/telegram/broadcast", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            broadcast_id: insertedBroadcast.id,
+            message: message.trim(),
+            target_type: broadcastType,
+            target_telegram_ids: broadcastType === "specific" ? selectedUsers : [],
+          }),
+        })
+        const result = await res.json()
+        if (result.ok) {
+          showToast("success", `Sent to ${result.sent} user${result.sent !== 1 ? "s" : ""}${result.failed > 0 ? `, ${result.failed} failed` : ""}.`)
+          if (result.sent === 0 && result.total === 0) {
+            showToast("error", result.message || "No telegram users found. Users must /start the bot first.")
+          }
+        } else {
+          showToast("error", result.error || "Broadcast failed.")
+        }
+      } catch {
+        showToast("error", "Network error sending broadcast.")
+      }
     } else {
-      showToast("success", scheduleEnabled ? "Broadcast scheduled!" : "Broadcast sent!")
-      setMessage("")
-      setMediaType("none")
-      setMediaUrl("")
-      setInlineButtons([])
-      setScheduleEnabled(false)
-      setScheduledAt("")
-      setAutoDeleteEnabled(false)
-      setScheduledDeleteAt("")
-      setRecurringEnabled(false)
-      setRecurring("none")
-      fetchHistory()
+      showToast("success", `Broadcast scheduled for ${new Date(scheduledAt).toLocaleString()}.`)
     }
+
+    // 3. Reset form
+    setMessage("")
+    setMediaType("none")
+    setMediaUrl("")
+    setInlineButtons([])
+    setScheduleEnabled(false)
+    setScheduledAt("")
+    setAutoDeleteEnabled(false)
+    setScheduledDeleteAt("")
+    setRecurringEnabled(false)
+    setRecurring("none")
+    setSending(false)
+    fetchHistory()
   }
 
   // Handle delete

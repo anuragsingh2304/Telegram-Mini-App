@@ -27,7 +27,6 @@ interface BotSettings {
   webhook_url: string
   mini_app_url: string
   is_connected: boolean
-  welcome_message: string
 }
 
 const defaults: BotSettings = {
@@ -36,7 +35,6 @@ const defaults: BotSettings = {
   webhook_url: "",
   mini_app_url: "",
   is_connected: false,
-  welcome_message: "Welcome, {name}! 👋\n\nYou are now registered and will receive updates.",
 }
 
 export default function BotSettingsPage() {
@@ -120,10 +118,10 @@ export default function BotSettingsPage() {
     if (!user) { setSaving(false); return }
 
     const payload = {
-      bot_token: settings.bot_token,
-      bot_username: settings.bot_username,
-      webhook_url: settings.webhook_url,
-      mini_app_url: settings.mini_app_url,
+      bot_token: settings.bot_token.trim(),
+      bot_username: settings.bot_username.trim(),
+      webhook_url: settings.webhook_url.trim(),
+      mini_app_url: settings.mini_app_url.trim(),
       is_connected: settings.is_connected,
       user_id: user.id,
     }
@@ -380,18 +378,12 @@ export default function BotSettingsPage() {
             </div>
           </SettingsField>
 
-          <SettingsField label="Welcome Message">
-            <textarea
-              value={settings.welcome_message}
-              onChange={(e) => setSettings({ ...settings, welcome_message: e.target.value })}
-              placeholder="Welcome, {name}! You are now registered..."
-              rows={4}
-              className="w-full px-3 py-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground resize-none leading-relaxed"
-            />
-            <p className="text-[10px] text-muted-foreground mt-1">
-              Use <code className="bg-muted px-1 rounded-sm">{"{name}"}</code>, <code className="bg-muted px-1 rounded-sm">{"{first_name}"}</code>, or <code className="bg-muted px-1 rounded-sm">{"{username}"}</code> as placeholders.
+          <div className="p-2 bg-primary/5 border border-primary/20 rounded-sm">
+            <p className="text-[10px] text-primary font-medium">Welcome Message</p>
+            <p className="text-[10px] text-muted-foreground mt-0.5">
+              Configure the welcome message in <span className="text-primary font-medium">Settings page</span>. It is automatically sent when users start the bot.
             </p>
-          </SettingsField>
+          </div>
         </SettingsCard>
       </motion.div>
 

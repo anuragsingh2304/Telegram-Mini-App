@@ -38,21 +38,32 @@ function getSupabase() {
   return createClient(url, key, { auth: { persistSession: false } })
 }
 
-// ── fetch bot config from bot_settings table ─────────────────────────────────
+// ── fetch bot config: token from bot_settings, welcome from app_settings ──────
 async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<{ token: string; welcome: string } | null> {
-  const { data, error } = await supabase
+  // Token lives in bot_settings
+  const { data: botData, error: botErr } = await supabase
     .from("bot_settings")
-    .select("bot_token, welcome_message")
+    .select("bot_token")
     .not("bot_token", "is", null)
     .neq("bot_token", "")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
-  if (error) console.error("[v0] getBotConfig error:", error.message)
-  if (!data?.bot_token) return null
+  if (botErr) console.error("[v0] getBotConfig bot_settings error:", botErr.message)
+  if (!botData?.bot_token) return null
+
+  // Welcome message lives in app_settings (Settings page)
+  const { data: appData, error: appErr } = await supabase
+    .from("app_settings")
+    .select("welcome_message")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (appErr) console.error("[v0] getBotConfig app_settings error:", appErr.message)
+
   return {
-    token: data.bot_token,
-    welcome: data.welcome_message || "Welcome! You have successfully started the bot.",
+    token: botData.bot_token,
+    welcome: appData?.welcome_message || "Welcome! You have successfully started the bot.",
   }
 }
 
