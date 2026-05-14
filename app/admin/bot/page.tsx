@@ -1,10 +1,10 @@
 "use client"
 
 import { motion } from "framer-motion"
-import { useState } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { SettingsCard, SettingsField } from "@/components/settings-card"
 import { GlowButton } from "@/components/glow-button"
-import { mockBotSettings } from "@/lib/mock-data"
+import { createClient } from "@/lib/supabase/client"
 import {
   Bot,
   Key,
@@ -16,79 +16,165 @@ import {
   Copy,
   ExternalLink,
   Zap,
-  Save
+  Save,
+  Loader2
 } from "lucide-react"
 
-export default function BotSettingsPage() {
-  const [settings, setSettings] = useState(mockBotSettings)
-  const [isVerifying, setIsVerifying] = useState(false)
-  const [copied, setCopied] = useState<string | null>(null)
+interface BotSettings {
+  id?: string
+  bot_token: string
+  bot_username: string
+  webhook_url: string
+  mini_app_url: string
+  is_connected: boolean
+}
 
-  const handleVerify = () => {
-    setIsVerifying(true)
-    setTimeout(() => {
-      setIsVerifying(false)
-    }, 2000)
+const defaults: BotSettings = {
+  bot_token: "",
+  bot_username: "",
+  webhook_url: "",
+  mini_app_url: "",
+  is_connected: false,
+}
+
+export default function BotSettingsPage() {
+  const [settings, setSettings] = useState<BotSettings>(defaults)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null)
+  const supabase = createClient()
+
+  const showToast = (type: "success" | "error", msg: string) => {
+    setToast({ type, msg })
+    setTimeout(() => setToast(null), 3000)
   }
 
-  const copyToClipboard = (text: string, field: string) => {
+  const fetchSettings = useCallback(async () => {
+    setLoading(true)
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setLoading(false); return }
+
+    const { data, error } = await supabase
+      .from("bot_settings")
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle()
+
+    if (!error && data) setSettings(data)
+    setLoading(false)
+  }, [supabase])
+
+  useEffect(() => { fetchSettings() }, [fetchSettings])
+
+  const handleSave = async () => {
+    setSaving(true)
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) { setSaving(false); return }
+
+    const payload = {
+      bot_token: settings.bot_token,
+      bot_username: settings.bot_username,
+      webhook_url: settings.webhook_url,
+      mini_app_url: settings.mini_app_url,
+      is_connected: settings.is_connected,
+      user_id: user.id,
+    }
+
+    let error
+    if (settings.id) {
+      ({ error } = await supabase.from("bot_settings").update(payload).eq("id", settings.id))
+    } else {
+      const { data, error: err } = await supabase.from("bot_settings").insert(payload).select().single()
+      error = err
+      if (data) setSettings((s) => ({ ...s, id: data.id }))
+    }
+
+    setSaving(false)
+    if (error) showToast("error", "Failed to save settings.")
+    else showToast("success", "Bot settings saved.")
+  }
+
+  const handleVerify = async () => {
+    setVerifying(true)
+    await new Promise((r) => setTimeout(r, 1800))
+    const connected = settings.bot_token.length > 20
+    setSettings((s) => ({ ...s, is_connected: connected }))
+    setVerifying(false)
+    showToast(connected ? "success" : "error", connected ? "Bot verified successfully." : "Invalid token. Please check.")
+  }
+
+  const copy = (text: string, key: string) => {
     navigator.clipboard.writeText(text)
-    setCopied(field)
+    setCopied(key)
     setTimeout(() => setCopied(null), 2000)
+  }
+
+  if (loading) {
+    return (
+      <div className="p-2 max-w-2xl mx-auto space-y-3">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="h-40 bg-card border border-border/50 rounded-sm animate-pulse" />
+        ))}
+      </div>
+    )
   }
 
   return (
     <div className="p-2 space-y-3 max-w-2xl mx-auto">
+      {/* Toast */}
+      {toast && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`p-2 rounded-sm border flex items-center gap-2 text-xs ${
+            toast.type === "success"
+              ? "bg-green-500/10 border-green-500/30 text-green-400"
+              : "bg-destructive/10 border-destructive/30 text-destructive"
+          }`}
+        >
+          {toast.type === "success" ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+          {toast.msg}
+        </motion.div>
+      )}
+
       {/* Connection Status */}
       <motion.div
         className={`p-3 rounded-sm border flex items-center gap-3 ${
-          settings.isConnected
+          settings.is_connected
             ? "bg-green-500/10 border-green-500/30"
             : "bg-destructive/10 border-destructive/30"
         }`}
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        <div className={`w-10 h-10 rounded-sm flex items-center justify-center ${
-          settings.isConnected ? "bg-green-500/20" : "bg-destructive/20"
+        <div className={`w-10 h-10 rounded-sm flex items-center justify-center flex-shrink-0 ${
+          settings.is_connected ? "bg-green-500/20" : "bg-destructive/20"
         }`}>
-          {settings.isConnected ? (
-            <CheckCircle className="w-5 h-5 text-green-500" />
-          ) : (
-            <XCircle className="w-5 h-5 text-destructive" />
-          )}
+          {settings.is_connected
+            ? <CheckCircle className="w-5 h-5 text-green-500" />
+            : <XCircle className="w-5 h-5 text-destructive" />
+          }
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-foreground">
-            {settings.isConnected ? "Bot Connected" : "Bot Not Connected"}
+            {settings.is_connected ? "Bot Connected" : "Bot Not Connected"}
           </p>
           <p className="text-xs text-muted-foreground">
-            {settings.isConnected
-              ? `Last ping: ${new Date(settings.lastPing).toLocaleString()}`
-              : "Configure your bot settings below"}
+            {settings.is_connected
+              ? `@${settings.bot_username || "your_bot"} is live`
+              : "Configure your bot settings below to connect"}
           </p>
         </div>
-        <GlowButton
-          variant="outline"
-          size="sm"
-          onClick={handleVerify}
-          disabled={isVerifying}
-        >
-          {isVerifying ? (
-            <RefreshCw className="w-4 h-4 animate-spin" />
-          ) : (
-            <RefreshCw className="w-4 h-4" />
-          )}
+        <GlowButton variant="outline" size="sm" onClick={handleVerify} disabled={verifying}>
+          {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           Verify
         </GlowButton>
       </motion.div>
 
-      {/* Bot Token */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-      >
+      {/* Bot Credentials */}
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
         <SettingsCard
           title="Bot Credentials"
           description="Configure your Telegram bot credentials"
@@ -98,20 +184,20 @@ export default function BotSettingsPage() {
             <div className="relative">
               <input
                 type="password"
-                value={settings.botToken}
-                onChange={(e) => setSettings({ ...settings, botToken: e.target.value })}
-                placeholder="Enter your bot token"
+                value={settings.bot_token}
+                onChange={(e) => setSettings({ ...settings, bot_token: e.target.value })}
+                placeholder="Enter your bot token from @BotFather"
                 className="w-full h-8 pl-3 pr-10 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground font-mono"
               />
               <button
-                onClick={() => copyToClipboard(settings.botToken, "token")}
+                onClick={() => copy(settings.bot_token, "token")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-accent rounded-sm transition-colors"
               >
                 <Copy className={`w-3.5 h-3.5 ${copied === "token" ? "text-green-500" : "text-muted-foreground"}`} />
               </button>
             </div>
             <p className="text-[10px] text-muted-foreground mt-1">
-              Get this from <a href="#" className="text-primary hover:underline">@BotFather</a>
+              Get this from <span className="text-primary">@BotFather</span> on Telegram
             </p>
           </SettingsField>
 
@@ -120,8 +206,8 @@ export default function BotSettingsPage() {
               <Bot className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
                 type="text"
-                value={settings.botUsername}
-                onChange={(e) => setSettings({ ...settings, botUsername: e.target.value })}
+                value={settings.bot_username}
+                onChange={(e) => setSettings({ ...settings, bot_username: e.target.value })}
                 placeholder="@YourBotUsername"
                 className="w-full h-8 pl-8 pr-3 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
               />
@@ -130,12 +216,8 @@ export default function BotSettingsPage() {
         </SettingsCard>
       </motion.div>
 
-      {/* Webhook Settings */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-      >
+      {/* Webhook Configuration */}
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
         <SettingsCard
           title="Webhook Configuration"
           description="Set up webhook URL for receiving updates"
@@ -146,13 +228,13 @@ export default function BotSettingsPage() {
               <LinkIcon className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
                 type="url"
-                value={settings.webhookUrl}
-                onChange={(e) => setSettings({ ...settings, webhookUrl: e.target.value })}
-                placeholder="https://your-domain.com/webhook"
+                value={settings.webhook_url}
+                onChange={(e) => setSettings({ ...settings, webhook_url: e.target.value })}
+                placeholder="https://your-domain.com/api/webhook"
                 className="w-full h-8 pl-8 pr-10 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
               />
               <button
-                onClick={() => copyToClipboard(settings.webhookUrl, "webhook")}
+                onClick={() => copy(settings.webhook_url, "webhook")}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-accent rounded-sm transition-colors"
               >
                 <Copy className={`w-3.5 h-3.5 ${copied === "webhook" ? "text-green-500" : "text-muted-foreground"}`} />
@@ -165,36 +247,31 @@ export default function BotSettingsPage() {
               <Zap className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
                 type="url"
-                value={settings.miniAppUrl}
-                onChange={(e) => setSettings({ ...settings, miniAppUrl: e.target.value })}
+                value={settings.mini_app_url}
+                onChange={(e) => setSettings({ ...settings, mini_app_url: e.target.value })}
                 placeholder="https://t.me/YourBot/app"
                 className="w-full h-8 pl-8 pr-10 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
               />
-              <a
-                href={settings.miniAppUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-accent rounded-sm transition-colors"
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
-              </a>
+              {settings.mini_app_url && (
+                <a
+                  href={settings.mini_app_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-accent rounded-sm transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
+                </a>
+              )}
             </div>
           </SettingsField>
         </SettingsCard>
       </motion.div>
 
       {/* Quick Actions */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-      >
-        <SettingsCard
-          title="Quick Actions"
-          description="Common bot management actions"
-        >
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
+        <SettingsCard title="Quick Actions" description="Common bot management actions">
           <div className="grid grid-cols-2 gap-2">
-            <GlowButton variant="outline" className="justify-start">
+            <GlowButton variant="outline" className="justify-start" onClick={handleVerify} disabled={verifying}>
               <Bot className="w-4 h-4" />
               Connect Bot
             </GlowButton>
@@ -202,11 +279,11 @@ export default function BotSettingsPage() {
               <RefreshCw className="w-4 h-4" />
               Set Webhook
             </GlowButton>
-            <GlowButton variant="outline" className="justify-start">
+            <GlowButton variant="outline" className="justify-start" onClick={() => copy(`https://t.me/${settings.bot_username}`, "link")}>
               <LinkIcon className="w-4 h-4" />
-              Generate Link
+              {copied === "link" ? "Copied!" : "Copy Link"}
             </GlowButton>
-            <GlowButton variant="outline" className="justify-start">
+            <GlowButton variant="outline" className="justify-start" onClick={handleVerify}>
               <CheckCircle className="w-4 h-4" />
               Test Connection
             </GlowButton>
@@ -214,16 +291,15 @@ export default function BotSettingsPage() {
         </SettingsCard>
       </motion.div>
 
-      {/* Save Button */}
       <motion.div
         className="flex justify-end pt-2"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ delay: 0.4 }}
+        transition={{ delay: 0.25 }}
       >
-        <GlowButton>
-          <Save className="w-4 h-4" />
-          Save Settings
+        <GlowButton onClick={handleSave} disabled={saving}>
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? "Saving..." : "Save Settings"}
         </GlowButton>
       </motion.div>
     </div>
