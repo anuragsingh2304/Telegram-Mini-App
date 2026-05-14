@@ -31,6 +31,7 @@ const menuItems = [
   { icon: UserPlus, label: "Sponsor", href: "/admin/sponsor" },
   { icon: Megaphone, label: "Ads Settings", href: "/admin/ads" },
   { icon: Bot, label: "Bot Settings", href: "/admin/bot" },
+  { icon: Users, label: "Telegram Users", href: "/admin/telegram-users" },
   { icon: BarChart3, label: "Analytics", href: "/admin/analytics" },
   { icon: Settings, label: "Settings", href: "/admin/settings" },
   { icon: Palette, label: "Themes", href: "/admin/themes" },

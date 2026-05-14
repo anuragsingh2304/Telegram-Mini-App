@@ -5,15 +5,21 @@ import { AdminSidebar } from "@/components/admin/admin-sidebar"
 import { AdminHeader } from "@/components/admin/admin-header"
 import { usePathname } from "next/navigation"
 
-const pageTitles: Record<string, string> = {
-  "/admin": "Dashboard",
-  "/admin/videos": "Videos",
-  "/admin/upload": "Upload Video",
-  "/admin/channels": "Channels",
-  "/admin/ads": "Ads Settings",
-  "/admin/bot": "Bot Settings",
-  "/admin/analytics": "Analytics",
-  "/admin/themes": "Theme Settings",
+function getPageTitle(pathname: string): string {
+  if (pathname === "/admin") return "Dashboard"
+  if (pathname === "/admin/videos") return "Videos"
+  if (pathname.match(/^\/admin\/videos\/[^/]+\/stats$/)) return "Video Stats"
+  if (pathname === "/admin/upload") return "Upload Video"
+  if (pathname === "/admin/channels") return "Channels"
+  if (pathname === "/admin/broadcast") return "Broadcast"
+  if (pathname === "/admin/sponsor") return "Sponsor"
+  if (pathname === "/admin/ads") return "Ads Settings"
+  if (pathname === "/admin/bot") return "Bot Settings"
+  if (pathname === "/admin/telegram-users") return "Telegram Users"
+  if (pathname === "/admin/analytics") return "Analytics"
+  if (pathname === "/admin/themes") return "Theme Settings"
+  if (pathname === "/admin/settings") return "Settings"
+  return "Admin"
 }
 
 export default function AdminLayout({
@@ -24,7 +30,7 @@ export default function AdminLayout({
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const pathname = usePathname()
-  const title = pageTitles[pathname] || "Admin"
+  const title = getPageTitle(pathname)
 
   return (
     <div className="min-h-screen bg-background flex">

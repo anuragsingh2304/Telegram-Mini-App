@@ -44,6 +44,7 @@ export default function BotSettingsPage() {
   const [verifying, setVerifying] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null)
+  const [telegramUserCount, setTelegramUserCount] = useState(0)
   const supabase = createClient()
 
   const showToast = (type: "success" | "error", msg: string) => {
@@ -62,11 +63,39 @@ export default function BotSettingsPage() {
       .eq("user_id", user.id)
       .maybeSingle()
 
-    if (!error && data) setSettings(data)
+    if (!error && data) {
+      // Auto-populate webhook URL if not set
+      if (!data.webhook_url && typeof window !== "undefined") {
+        const webhookUrl = `${window.location.origin}/api/telegram/webhook`
+        setSettings({ ...data, webhook_url: webhookUrl })
+      } else {
+        setSettings(data)
+      }
+    } else {
+      // New user - set default webhook URL
+      if (typeof window !== "undefined") {
+        const webhookUrl = `${window.location.origin}/api/telegram/webhook`
+        setSettings(s => ({ ...s, webhook_url: webhookUrl }))
+      }
+    }
     setLoading(false)
   }, [supabase])
 
-  useEffect(() => { fetchSettings() }, [fetchSettings])
+  const fetchTelegramUsers = useCallback(async () => {
+    try {
+      const { count } = await supabase
+        .from("telegram_users")
+        .select("id", { count: "exact", head: true })
+      setTelegramUserCount(count || 0)
+    } catch (err) {
+      console.error("[v0] Error fetching telegram users:", err)
+    }
+  }, [supabase])
+
+  useEffect(() => { 
+    fetchSettings()
+    fetchTelegramUsers()
+  }, [fetchSettings])
 
   const handleSave = async () => {
     setSaving(true)
@@ -326,6 +355,25 @@ export default function BotSettingsPage() {
             </div>
           </SettingsField>
         </SettingsCard>
+      </motion.div>
+
+      {/* Bot Stats */}
+      <motion.div
+        className="grid grid-cols-2 gap-2"
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.18 }}
+      >
+        <div className="p-2 bg-card border border-border/50 rounded-sm">
+          <p className="text-[10px] text-muted-foreground mb-0.5 font-medium uppercase tracking-wide">Users Joined</p>
+          <p className="text-lg font-bold text-primary">{telegramUserCount.toLocaleString()}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Telegram users</p>
+        </div>
+        <div className="p-2 bg-card border border-border/50 rounded-sm">
+          <p className="text-[10px] text-muted-foreground mb-0.5 font-medium uppercase tracking-wide">Bot Status</p>
+          <p className="text-lg font-bold text-green-400">{settings.is_connected ? "Online" : "Offline"}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Webhook status</p>
+        </div>
       </motion.div>
 
       {/* Quick Actions */}
