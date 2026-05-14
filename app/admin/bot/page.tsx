@@ -97,12 +97,73 @@ export default function BotSettingsPage() {
   }
 
   const handleVerify = async () => {
+    if (!settings.bot_token.trim()) {
+      showToast("error", "Enter a bot token first.")
+      return
+    }
     setVerifying(true)
-    await new Promise((r) => setTimeout(r, 1800))
-    const connected = settings.bot_token.length > 20
-    setSettings((s) => ({ ...s, is_connected: connected }))
+    try {
+      // Call Telegram getMe to validate the token
+      const res = await fetch(`https://api.telegram.org/bot${settings.bot_token.trim()}/getMe`)
+      const json = await res.json()
+      if (json.ok) {
+        const username = json.result?.username ?? settings.bot_username
+        setSettings(s => ({ ...s, is_connected: true, bot_username: username }))
+        showToast("success", `Bot @${username} verified successfully.`)
+      } else {
+        setSettings(s => ({ ...s, is_connected: false }))
+        showToast("error", `Telegram error: ${json.description ?? "Invalid token"}`)
+      }
+    } catch {
+      setSettings(s => ({ ...s, is_connected: false }))
+      showToast("error", "Network error. Check your connection.")
+    }
     setVerifying(false)
-    showToast(connected ? "success" : "error", connected ? "Bot verified successfully." : "Invalid token. Please check.")
+  }
+
+  const handleSetWebhook = async () => {
+    if (!settings.bot_token.trim() || !settings.webhook_url.trim()) {
+      showToast("error", "Enter both bot token and webhook URL first.")
+      return
+    }
+    setVerifying(true)
+    try {
+      const url = `https://api.telegram.org/bot${settings.bot_token.trim()}/setWebhook`
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: settings.webhook_url.trim() }),
+      })
+      const json = await res.json()
+      if (json.ok) {
+        showToast("success", "Webhook set successfully.")
+      } else {
+        showToast("error", `Webhook error: ${json.description ?? "Unknown error"}`)
+      }
+    } catch {
+      showToast("error", "Network error setting webhook.")
+    }
+    setVerifying(false)
+  }
+
+  const handleDeleteWebhook = async () => {
+    if (!settings.bot_token.trim()) {
+      showToast("error", "Enter bot token first.")
+      return
+    }
+    setVerifying(true)
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${settings.bot_token.trim()}/deleteWebhook`)
+      const json = await res.json()
+      if (json.ok) {
+        showToast("success", "Webhook removed.")
+      } else {
+        showToast("error", `Error: ${json.description ?? "Unknown"}`)
+      }
+    } catch {
+      showToast("error", "Network error.")
+    }
+    setVerifying(false)
   }
 
   const copy = (text: string, key: string) => {
@@ -272,20 +333,20 @@ export default function BotSettingsPage() {
         <SettingsCard title="Quick Actions" description="Common bot management actions">
           <div className="grid grid-cols-2 gap-2">
             <GlowButton variant="outline" className="justify-start" onClick={handleVerify} disabled={verifying}>
-              <Bot className="w-4 h-4" />
-              Connect Bot
+              {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Bot className="w-4 h-4" />}
+              Verify Bot
             </GlowButton>
-            <GlowButton variant="outline" className="justify-start">
-              <RefreshCw className="w-4 h-4" />
+            <GlowButton variant="outline" className="justify-start" onClick={handleSetWebhook} disabled={verifying}>
+              {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
               Set Webhook
             </GlowButton>
             <GlowButton variant="outline" className="justify-start" onClick={() => copy(`https://t.me/${settings.bot_username}`, "link")}>
               <LinkIcon className="w-4 h-4" />
               {copied === "link" ? "Copied!" : "Copy Link"}
             </GlowButton>
-            <GlowButton variant="outline" className="justify-start" onClick={handleVerify}>
-              <CheckCircle className="w-4 h-4" />
-              Test Connection
+            <GlowButton variant="outline" className="justify-start" onClick={handleDeleteWebhook} disabled={verifying}>
+              <XCircle className="w-4 h-4" />
+              Remove Webhook
             </GlowButton>
           </div>
         </SettingsCard>

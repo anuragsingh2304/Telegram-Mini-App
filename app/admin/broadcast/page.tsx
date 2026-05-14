@@ -11,7 +11,7 @@ import {
   Send, Users, User, ImageIcon, Video, Link2, Plus, Trash2,
   Eye, Clock, CheckCircle2, XCircle, Search, MoreVertical,
   RefreshCw, AlertCircle, Loader2, Calendar, Copy, Check,
-  BadgeCheck, ChevronDown, X
+  BadgeCheck, ChevronDown, X, ExternalLink
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -44,20 +44,199 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
+// ── view modal ────────────────────────────────────────────────────────────────
+function ViewModal({ broadcast, onClose }: { broadcast: Broadcast; onClose: () => void }) {
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    document.addEventListener("keydown", fn)
+    return () => document.removeEventListener("keydown", fn)
+  }, [onClose])
+
+  const buttons = Array.isArray(broadcast.buttons) ? broadcast.buttons as BroadcastButton[] : []
+
+  return (
+    <AnimatePresence>
+      <motion.div
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] flex items-center justify-center p-2"
+        initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+        onClick={onClose}
+      >
+        <motion.div
+          className="w-full max-w-md bg-card border border-border/60 rounded-sm shadow-2xl overflow-hidden"
+          style={{ boxShadow: "0 24px 64px rgba(0,0,0,0.5), 0 0 0 1px rgba(168,85,247,0.1)" }}
+          initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.94, y: 12 }}
+          transition={{ duration: 0.15 }}
+          onClick={e => e.stopPropagation()}
+        >
+          {/* header */}
+          <div className="flex items-center justify-between p-2 border-b border-border/50">
+            <div className="flex items-center gap-2">
+              <Send className="w-4 h-4 text-primary" />
+              <span className="text-xs font-semibold text-foreground">Broadcast Details</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <StatusBadge status={broadcast.status} />
+              <button onClick={onClose} className="p-1 hover:bg-accent rounded-sm transition-colors">
+                <X className="w-3.5 h-3.5 text-muted-foreground" />
+              </button>
+            </div>
+          </div>
+
+          <div className="p-2 space-y-2 max-h-[70vh] overflow-y-auto">
+            {/* message preview */}
+            <div className="p-2 bg-background border border-border/50 rounded-sm">
+              <p className="text-[10px] text-muted-foreground mb-1 font-medium uppercase tracking-wide">Message</p>
+              <p className="text-xs text-foreground whitespace-pre-wrap leading-relaxed">{broadcast.message}</p>
+            </div>
+
+            {/* meta grid */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="p-2 bg-background border border-border/50 rounded-sm">
+                <p className="text-[10px] text-muted-foreground mb-0.5">Target</p>
+                <p className="text-xs font-medium text-foreground capitalize flex items-center gap-1">
+                  {broadcast.target_type === "all" ? <Users className="w-3 h-3 text-primary" /> : <User className="w-3 h-3 text-primary" />}
+                  {broadcast.target_type === "all" ? "All Users" : `${(broadcast.target_users ?? []).length} Users`}
+                </p>
+              </div>
+              <div className="p-2 bg-background border border-border/50 rounded-sm">
+                <p className="text-[10px] text-muted-foreground mb-0.5">Reach</p>
+                <p className="text-xs font-medium text-foreground">{broadcast.sent_count.toLocaleString()} sent</p>
+              </div>
+              <div className="p-2 bg-background border border-border/50 rounded-sm">
+                <p className="text-[10px] text-muted-foreground mb-0.5">Media</p>
+                <p className="text-xs font-medium text-foreground capitalize">{broadcast.media_type ?? "None"}</p>
+              </div>
+              <div className="p-2 bg-background border border-border/50 rounded-sm">
+                <p className="text-[10px] text-muted-foreground mb-0.5">Created</p>
+                <p className="text-xs font-medium text-foreground">{new Date(broadcast.created_at).toLocaleDateString()}</p>
+              </div>
+            </div>
+
+            {/* scheduled time */}
+            {broadcast.scheduled_at && (
+              <div className="p-2 bg-yellow-500/10 border border-yellow-500/20 rounded-sm flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                <div>
+                  <p className="text-[10px] text-yellow-400 font-medium">Scheduled for</p>
+                  <p className="text-xs text-foreground">{new Date(broadcast.scheduled_at).toLocaleString()}</p>
+                </div>
+              </div>
+            )}
+
+            {/* media url */}
+            {broadcast.media_url && (
+              <div className="p-2 bg-background border border-border/50 rounded-sm">
+                <p className="text-[10px] text-muted-foreground mb-1 font-medium">Media URL</p>
+                {broadcast.media_type === "image" ? (
+                  <img src={broadcast.media_url} alt="media" className="w-full rounded-sm object-cover max-h-40" />
+                ) : (
+                  <p className="text-xs text-primary break-all">{broadcast.media_url}</p>
+                )}
+              </div>
+            )}
+
+            {/* buttons */}
+            {buttons.length > 0 && (
+              <div className="p-2 bg-background border border-border/50 rounded-sm">
+                <p className="text-[10px] text-muted-foreground mb-1.5 font-medium">Inline Buttons</p>
+                <div className="flex flex-wrap gap-1">
+                  {buttons.map((b, i) => (
+                    <a
+                      key={i}
+                      href={b.url || "#"}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/10 border border-primary/20 text-primary text-[10px] rounded-sm hover:bg-primary/20 transition-colors"
+                    >
+                      <ExternalLink className="w-2.5 h-2.5" />
+                      {b.text || "Button"}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </motion.div>
+      </motion.div>
+    </AnimatePresence>
+  )
+}
+
+// ── delete confirm modal ────────────────────────────────────────────────────────
+function DeleteModal({ broadcast, onConfirm, onClose, loading }: {
+  broadcast: Broadcast
+  onConfirm: () => void
+  onClose: () => void
+  loading: boolean
+}) {
+  return (
+    <motion.div
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9998] flex items-center justify-center p-2"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      onClick={onClose}
+    >
+      <motion.div
+        className="w-full max-w-sm bg-card border border-border/60 rounded-sm shadow-2xl p-2"
+        style={{ boxShadow: "0 24px 64px rgba(0,0,0,0.5)" }}
+        initial={{ scale: 0.94, y: 12 }} animate={{ scale: 1, y: 0 }}
+        transition={{ duration: 0.15 }}
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-2 mb-3">
+          <div className="w-8 h-8 rounded-sm bg-red-500/15 flex items-center justify-center shrink-0">
+            <Trash2 className="w-4 h-4 text-red-400" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-foreground">Delete Broadcast</p>
+            <p className="text-xs text-muted-foreground mt-0.5">This action cannot be undone.</p>
+          </div>
+        </div>
+        <div className="p-2 bg-background border border-border/50 rounded-sm mb-3">
+          <p className="text-xs text-foreground line-clamp-2">{broadcast.message}</p>
+          <div className="flex items-center gap-2 mt-1.5">
+            <StatusBadge status={broadcast.status} />
+            <span className="text-[10px] text-muted-foreground">{broadcast.sent_count.toLocaleString()} sent</span>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={onClose}
+            className="flex-1 h-8 text-xs border border-border/50 rounded-sm text-muted-foreground hover:bg-accent transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={loading}
+            className="flex-1 h-8 text-xs bg-red-500/90 hover:bg-red-500 text-white rounded-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
+          >
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+            Delete
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  )
+}
+
 // ── action menu for history rows ───────────────────────────────────────────────
 function HistoryMenu({
   broadcast,
   onDelete,
   onResend,
   onCopy,
+  onView,
 }: {
   broadcast: Broadcast
-  onDelete: (id: string) => void
+  onDelete: (b: Broadcast) => void
   onResend: (b: Broadcast) => void
   onCopy: (msg: string) => void
+  onView: (b: Broadcast) => void
 }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const [pos, setPos] = useState({ top: 0, right: 0 })
 
   useEffect(() => {
     if (!open) return
@@ -68,16 +247,30 @@ function HistoryMenu({
     return () => document.removeEventListener("mousedown", fn)
   }, [open])
 
+  const handleOpen = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect()
+      setPos({
+        top: rect.bottom + window.scrollY + 4,
+        right: window.innerWidth - rect.right,
+      })
+    }
+    setOpen(v => !v)
+  }
+
   const items = [
-    { icon: Copy,    label: "Copy Message", color: "text-blue-400",       action: () => { onCopy(broadcast.message); setOpen(false) } },
-    { icon: Send,    label: "Resend",        color: "text-green-400",      action: () => { onResend(broadcast); setOpen(false) } },
-    { icon: Trash2,  label: "Delete",        color: "text-red-400",        action: () => { onDelete(broadcast.id); setOpen(false) } },
+    { icon: Eye,    label: "View Details", color: "text-primary",    action: () => { onView(broadcast); setOpen(false) } },
+    { icon: Copy,   label: "Copy Message", color: "text-blue-400",   action: () => { onCopy(broadcast.message); setOpen(false) } },
+    { icon: Send,   label: "Resend",       color: "text-green-400",  action: () => { onResend(broadcast); setOpen(false) } },
+    { icon: Trash2, label: "Delete",       color: "text-red-400",    action: () => { onDelete(broadcast); setOpen(false) } },
   ]
 
   return (
     <div ref={ref} className="relative z-10">
       <button
-        onClick={(e) => { e.stopPropagation(); setOpen(v => !v) }}
+        ref={btnRef}
+        onClick={handleOpen}
         className="p-1 hover:bg-accent rounded-sm transition-colors"
       >
         <MoreVertical className="w-3.5 h-3.5 text-muted-foreground" />
@@ -89,14 +282,18 @@ function HistoryMenu({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: -4 }}
             transition={{ duration: 0.12 }}
-            className="fixed right-2 w-40 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1"
-            style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(168,85,247,0.1)" }}
+            className="fixed w-44 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1 overflow-hidden"
+            style={{
+              top: pos.top,
+              right: pos.right,
+              boxShadow: "0 8px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(168,85,247,0.12)"
+            }}
           >
             {items.map((item) => (
               <button
                 key={item.label}
                 onClick={item.action}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-accent/60 transition-colors"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-accent/60 transition-colors text-left"
               >
                 <item.icon className={`w-3.5 h-3.5 ${item.color}`} />
                 <span className="text-xs text-foreground">{item.label}</span>
@@ -132,8 +329,11 @@ export default function BroadcastPage() {
   const [sending, setSending]     = useState(false)
   const [error, setError]         = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
-  const [copied, setCopied]       = useState(false)
-  const [userCount, setUserCount] = useState<number | null>(null)
+  const [copied, setCopied]         = useState(false)
+  const [userCount, setUserCount]   = useState<number | null>(null)
+  const [viewBroadcast, setViewBroadcast]     = useState<Broadcast | null>(null)
+  const [deleteBroadcast, setDeleteBroadcast] = useState<Broadcast | null>(null)
+  const [deleteLoading, setDeleteLoading]     = useState(false)
 
   // stats derived from history
   const totalSent      = history.filter(b => b.status === "sent").length
@@ -260,10 +460,16 @@ export default function BroadcastPage() {
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
-  // delete broadcast from history
-  const handleDelete = async (id: string) => {
-    const { error: err } = await supabase.from("broadcasts").delete().eq("id", id)
-    if (!err) setHistory(prev => prev.filter(b => b.id !== id))
+  // delete broadcast — called from confirm modal
+  const handleDelete = async () => {
+    if (!deleteBroadcast) return
+    setDeleteLoading(true)
+    const { error: err } = await supabase.from("broadcasts").delete().eq("id", deleteBroadcast.id)
+    setDeleteLoading(false)
+    if (!err) {
+      setHistory(prev => prev.filter(b => b.id !== deleteBroadcast.id))
+      setDeleteBroadcast(null)
+    }
   }
 
   // send / schedule broadcast
@@ -304,6 +510,26 @@ export default function BroadcastPage() {
   }
 
   return (
+    <>
+    {/* View modal */}
+    <AnimatePresence>
+      {viewBroadcast && (
+        <ViewModal broadcast={viewBroadcast} onClose={() => setViewBroadcast(null)} />
+      )}
+    </AnimatePresence>
+
+    {/* Delete confirm modal */}
+    <AnimatePresence>
+      {deleteBroadcast && (
+        <DeleteModal
+          broadcast={deleteBroadcast}
+          onConfirm={handleDelete}
+          onClose={() => setDeleteBroadcast(null)}
+          loading={deleteLoading}
+        />
+      )}
+    </AnimatePresence>
+
     <div className="p-2 space-y-3">
       {/* Error / Success banners */}
       <AnimatePresence>
@@ -774,9 +1000,10 @@ export default function BroadcastPage() {
                           <StatusBadge status={item.status} />
                           <HistoryMenu
                             broadcast={item}
-                            onDelete={handleDelete}
+                            onDelete={(b) => setDeleteBroadcast(b)}
                             onResend={handleResend}
                             onCopy={handleCopy}
+                            onView={(b) => setViewBroadcast(b)}
                           />
                         </div>
                       </div>
@@ -827,5 +1054,6 @@ export default function BroadcastPage() {
         </div>
       </div>
     </div>
+    </>
   )
 }
