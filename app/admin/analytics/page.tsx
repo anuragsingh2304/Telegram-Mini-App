@@ -30,7 +30,7 @@ import {
   Bar
 } from "recharts"
 
-const COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))"]
+const COLORS = ["#a855f7", "#22d3ee", "#f97316"]
 
 export default function AnalyticsPage() {
   return (
@@ -100,45 +100,49 @@ export default function AnalyticsPage() {
               ))}
             </div>
           </div>
-          <div className="h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={mockAnalytics.viewsData}>
-                <defs>
-                  <linearGradient id="viewsGradientFull" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(v) => `${v / 1000}K`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: "4px",
-                    fontSize: "10px"
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="views"
-                  stroke="hsl(var(--primary))"
-                  fill="url(#viewsGradientFull)"
-                  strokeWidth={2}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="h-48 overflow-x-auto">
+            <div className="min-w-[600px] h-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={mockAnalytics.viewsData}>
+                  <defs>
+                    <linearGradient id="viewsGradientFull" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#a855f7" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#a855f7" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" opacity={0.3} />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 9, fill: "#a1a1aa" }}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 9, fill: "#a1a1aa" }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => `${v / 1000}K`}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#27272a",
+                      border: "1px solid #3f3f46",
+                      borderRadius: "4px",
+                      fontSize: "10px",
+                      color: "#fafafa"
+                    }}
+                    labelStyle={{ color: "#a1a1aa" }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="views"
+                    stroke="#a855f7"
+                    fill="url(#viewsGradientFull)"
+                    strokeWidth={2}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </motion.div>
 
@@ -171,11 +175,13 @@ export default function AnalyticsPage() {
                 </Pie>
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
+                    backgroundColor: "#27272a",
+                    border: "1px solid #3f3f46",
                     borderRadius: "4px",
-                    fontSize: "10px"
+                    fontSize: "10px",
+                    color: "#fafafa"
                   }}
+                  labelStyle={{ color: "#a1a1aa" }}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -213,36 +219,40 @@ export default function AnalyticsPage() {
             <Globe className="w-3.5 h-3.5 text-primary" />
             Traffic Sources
           </h3>
-          <div className="h-40">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={mockAnalytics.trafficSources} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
-                <XAxis
-                  type="number"
-                  tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(v) => `${v / 1000}K`}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="source"
-                  tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                  tickLine={false}
-                  axisLine={false}
-                  width={60}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: "4px",
-                    fontSize: "10px"
-                  }}
-                />
-                <Bar dataKey="visits" fill="hsl(var(--primary))" radius={[0, 2, 2, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="h-40 overflow-x-auto">
+            <div className="min-w-[350px] h-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={mockAnalytics.trafficSources} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" opacity={0.3} />
+                  <XAxis
+                    type="number"
+                    tick={{ fontSize: 9, fill: "#a1a1aa" }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => `${v / 1000}K`}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="source"
+                    tick={{ fontSize: 9, fill: "#a1a1aa" }}
+                    tickLine={false}
+                    axisLine={false}
+                    width={60}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#27272a",
+                      border: "1px solid #3f3f46",
+                      borderRadius: "4px",
+                      fontSize: "10px",
+                      color: "#fafafa"
+                    }}
+                    labelStyle={{ color: "#a1a1aa" }}
+                  />
+                  <Bar dataKey="visits" fill="#a855f7" radius={[0, 2, 2, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </motion.div>
 
@@ -257,56 +267,60 @@ export default function AnalyticsPage() {
             <Play className="w-3.5 h-3.5 text-primary" />
             Audience Retention
           </h3>
-          <div className="h-40">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={[
-                  { time: "0:00", retention: 100 },
-                  { time: "0:30", retention: 92 },
-                  { time: "1:00", retention: 85 },
-                  { time: "2:00", retention: 78 },
-                  { time: "3:00", retention: 72 },
-                  { time: "5:00", retention: 65 },
-                  { time: "7:00", retention: 58 },
-                  { time: "10:00", retention: 48 },
-                ]}
-              >
-                <defs>
-                  <linearGradient id="retentionGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="hsl(var(--chart-2))" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="hsl(var(--chart-2))" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
-                <XAxis
-                  dataKey="time"
-                  tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 9, fill: "hsl(var(--muted-foreground))" }}
-                  tickLine={false}
-                  axisLine={false}
-                  tickFormatter={(v) => `${v}%`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "hsl(var(--card))",
-                    border: "1px solid hsl(var(--border))",
-                    borderRadius: "4px",
-                    fontSize: "10px"
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="retention"
-                  stroke="hsl(var(--chart-2))"
-                  fill="url(#retentionGradient)"
-                  strokeWidth={2}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="h-40 overflow-x-auto">
+            <div className="min-w-[350px] h-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={[
+                    { time: "0:00", retention: 100 },
+                    { time: "0:30", retention: 92 },
+                    { time: "1:00", retention: 85 },
+                    { time: "2:00", retention: 78 },
+                    { time: "3:00", retention: 72 },
+                    { time: "5:00", retention: 65 },
+                    { time: "7:00", retention: 58 },
+                    { time: "10:00", retention: 48 },
+                  ]}
+                >
+                  <defs>
+                    <linearGradient id="retentionGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" opacity={0.3} />
+                  <XAxis
+                    dataKey="time"
+                    tick={{ fontSize: 9, fill: "#a1a1aa" }}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 9, fill: "#a1a1aa" }}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => `${v}%`}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#27272a",
+                      border: "1px solid #3f3f46",
+                      borderRadius: "4px",
+                      fontSize: "10px",
+                      color: "#fafafa"
+                    }}
+                    labelStyle={{ color: "#a1a1aa" }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="retention"
+                    stroke="#22d3ee"
+                    fill="url(#retentionGradient)"
+                    strokeWidth={2}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </motion.div>
       </div>
