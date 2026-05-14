@@ -1,4 +1,10 @@
 import { createClient } from "@supabase/supabase-js"
+import {
+  isTeraboxUrl,
+  extractTeraboxUrl,
+  resolveTeraboxLink,
+  buildTeraboxMessage,
+} from "@/lib/terabox"
 
 // ── types ────────────────────────────────────────────────────────────────────
 interface TelegramUser {
@@ -396,8 +402,102 @@ export async function POST(req: Request) {
       }
     }
 
-    // All sponsors joined (or none configured) — process the message
-    // If it contains a URL/link, open the mini app
+    // ── All sponsors joined — process the message ─────────────────────────────
+
+    // ── Terabox URL detected ──────────────────────────────────────────────────
+    if (isTeraboxUrl(text)) {
+      const teraUrl = extractTeraboxUrl(text)!
+
+      // Send a "processing" message immediately so user knows something is happening
+      const processingMsg = await sendMessage(
+        config.token,
+        chatId,
+        "⏳ <b>Processing your Terabox link...</b>\n\nPlease wait.",
+      )
+
+      try {
+        const result = await resolveTeraboxLink(teraUrl)
+
+        // Delete the processing message
+        if (processingMsg?.result?.message_id) {
+          await deleteMessage(config.token, chatId, processingMsg.result.message_id)
+        }
+
+        if (result.status !== "success" || !result.list?.length) {
+          await sendMessage(
+            config.token,
+            chatId,
+            "❌ <b>Could not resolve this Terabox link.</b>\n\nThe link may be expired or invalid.",
+          )
+          return Response.json({ ok: true })
+        }
+
+        // Send each file as a separate message (most share links have 1 file)
+        for (const file of result.list) {
+          const msgText = buildTeraboxMessage(file, teraUrl)
+
+          // Build inline keyboard
+          const buttons: { text: string; url: string }[][] = []
+
+          // Stream quality buttons (row 1)
+          const streamEntries = Object.entries(file.fast_stream_url ?? {})
+          if (streamEntries.length > 0) {
+            const streamRow = streamEntries.map(([quality, url]) => ({
+              text: `▶️ Stream ${quality}`,
+              url,
+            }))
+            buttons.push(streamRow)
+          }
+
+          // Download buttons (row 2)
+          const dlRow: { text: string; url: string }[] = []
+          if (file.normal_dlink) dlRow.push({ text: "⬇️ Download", url: file.normal_dlink })
+          if (file.zip_dlink && file.zip_dlink !== file.normal_dlink) {
+            dlRow.push({ text: "🗜 Download ZIP", url: file.zip_dlink })
+          }
+          if (dlRow.length > 0) buttons.push(dlRow)
+
+          // Mini-app button (row 3) — open app if configured
+          if (config.mini_app_url) {
+            buttons.push([{ text: "📱 Open App", url: config.mini_app_url }])
+          }
+
+          await sendMessage(config.token, chatId, msgText, {
+            reply_markup: buttons.length > 0 ? { inline_keyboard: buttons } : undefined,
+          })
+        }
+
+        // If folder zip is available (multiple files)
+        if (result.total_files > 1 && result.folder_zip_dlink) {
+          await sendMessage(
+            config.token,
+            chatId,
+            `📁 <b>Folder contains ${result.total_files} files.</b>`,
+            {
+              reply_markup: {
+                inline_keyboard: [[
+                  { text: "⬇️ Download All (ZIP)", url: result.folder_zip_dlink },
+                ]],
+              },
+            },
+          )
+        }
+      } catch (teraErr) {
+        console.error("[v0] Terabox resolve error:", teraErr)
+        if (processingMsg?.result?.message_id) {
+          await deleteMessage(config.token, chatId, processingMsg.result.message_id)
+        }
+        await sendMessage(
+          config.token,
+          chatId,
+          "❌ <b>Failed to process this Terabox link.</b>\n\nPlease try again later.",
+        )
+      }
+
+      return Response.json({ ok: true })
+    }
+
+    // ── Non-Terabox URL or plain message ──────────────────────────────────────
     const hasUrl = message.entities?.some(e => e.type === "url" || e.type === "text_link")
     if (hasUrl && config.mini_app_url) {
       await sendMessage(config.token, chatId,
@@ -405,7 +505,7 @@ export async function POST(req: Request) {
         {
           reply_markup: {
             inline_keyboard: [[
-              { text: "Open App", web_app: { url: config.mini_app_url } },
+              { text: "📱 Open App", web_app: { url: config.mini_app_url } },
             ]],
           },
         },
@@ -414,8 +514,10 @@ export async function POST(req: Request) {
     }
 
     // Generic fallback
-    await sendMessage(config.token, chatId,
-      "Send a video link to start watching, or use /help for available commands.",
+    await sendMessage(
+      config.token,
+      chatId,
+      "Send a Terabox link to get stream and download links, or use /help for available commands.",
     )
 
     return Response.json({ ok: true })
