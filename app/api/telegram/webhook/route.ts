@@ -17,6 +17,13 @@ interface TelegramMessage {
   chat: { id: number; type: string }
   date: number
   text?: string
+  entities?: { type: string; offset: number; length: number }[]
+}
+
+interface TelegramChatJoinRequest {
+  chat: { id: number; title: string; type: string }
+  from: TelegramUser
+  date: number
 }
 
 interface TelegramUpdate {
@@ -28,9 +35,23 @@ interface TelegramUpdate {
     message?: TelegramMessage
     data?: string
   }
+  chat_join_request?: TelegramChatJoinRequest
 }
 
-// ── service-role Supabase client (no auth session needed) ────────────────────
+interface Sponsor {
+  id: string
+  name: string
+  url: string
+  type: string
+  visibility: string
+  is_required: boolean
+  chat_id: number | null
+  join_message: string | null
+  auto_approve_requests: boolean
+  greeting_message: string | null
+}
+
+// ── service-role Supabase client ─────────────────────────────────────────────
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -38,10 +59,13 @@ function getSupabase() {
   return createClient(url, key, { auth: { persistSession: false } })
 }
 
-// ── fetch bot config: token from bot_settings, welcome from app_settings ──────
-async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<{ token: string; welcome: string } | null> {
-  // Token lives in bot_settings
-  const { data: botData, error: botErr } = await supabase
+// ── fetch bot config ──────────────────────────────────────────────────────────
+async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<{
+  token: string
+  welcome: string
+  mini_app_url: string
+} | null> {
+  const { data: botData } = await supabase
     .from("bot_settings")
     .select("bot_token")
     .not("bot_token", "is", null)
@@ -49,77 +73,163 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
-  if (botErr) console.error("[v0] getBotConfig bot_settings error:", botErr.message)
   if (!botData?.bot_token) return null
 
-  // Welcome message lives in app_settings (Settings page)
-  const { data: appData, error: appErr } = await supabase
+  const { data: appData } = await supabase
     .from("app_settings")
-    .select("welcome_message")
+    .select("welcome_message, mini_app_url")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
-  if (appErr) console.error("[v0] getBotConfig app_settings error:", appErr.message)
 
   return {
     token: botData.bot_token,
+    mini_app_url: appData?.mini_app_url || "",
     welcome: appData?.welcome_message || "Welcome! You have successfully started the bot.",
   }
 }
 
-// ── send a message via Telegram Bot API ─────────────────────────────────────
+// ── fetch active required sponsors ───────────────────────────────────────────
+async function getActiveSponsors(supabase: ReturnType<typeof createClient>): Promise<Sponsor[]> {
+  const { data } = await supabase
+    .from("sponsors")
+    .select("id, name, url, type, visibility, is_required, chat_id, join_message, auto_approve_requests, greeting_message")
+    .eq("is_active", true)
+    .eq("is_required", true)
+    .order("created_at", { ascending: true })
+  return (data as Sponsor[]) ?? []
+}
+
+// ── check if user is member of a chat ────────────────────────────────────────
+async function isChatMember(token: string, chatId: number, userId: number): Promise<boolean> {
+  const res = await fetch(`https://api.telegram.org/bot${token}/getChatMember`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, user_id: userId }),
+  })
+  const json = await res.json()
+  if (!json.ok) return false
+  return ["member", "administrator", "creator"].includes(json.result?.status ?? "")
+}
+
+// ── get pending sponsors for a user ──────────────────────────────────────────
+async function getPendingSponsors(
+  token: string,
+  sponsors: Sponsor[],
+  userId: number,
+): Promise<Sponsor[]> {
+  const pending: Sponsor[] = []
+  for (const sponsor of sponsors) {
+    // Public with no chat_id → can't verify, always show as required
+    if (!sponsor.chat_id) {
+      pending.push(sponsor)
+      continue
+    }
+    // Private/public with chat_id → verify via getChatMember
+    const member = await isChatMember(token, sponsor.chat_id, userId)
+    if (!member) pending.push(sponsor)
+  }
+  return pending
+}
+
+// ── send a message via Bot API ────────────────────────────────────────────────
 async function sendMessage(
   token: string,
   chatId: number,
   text: string,
   options: Record<string, unknown> = {},
 ) {
-  const url = `https://api.telegram.org/bot${token}/sendMessage`
-  const res = await fetch(url, {
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", ...options }),
   })
   const json = await res.json()
-  if (!json.ok) {
-    console.error("[v0] sendMessage failed:", json.description)
-  }
+  if (!json.ok) console.error("[v0] sendMessage failed:", json.description)
   return json
 }
 
-// ── upsert telegram user record ──────────────────────────────────────────────
-async function upsertUser(
-  supabase: ReturnType<typeof createClient>,
-  from: TelegramUser,
+// ── send the sponsor wall message with inline buttons ─────────────────────────
+async function sendSponsorWall(
+  token: string,
+  chatId: number,
+  pending: Sponsor[],
 ) {
-  const now = new Date().toISOString()
-  const { error } = await supabase
-    .from("telegram_users")
-    .upsert(
-      {
-        telegram_id: from.id,
-        username: from.username ?? null,
-        first_name: from.first_name,
-        last_name: from.last_name ?? null,
-        is_bot: from.is_bot ?? false,
-        is_premium: from.is_premium ?? false,
-        language_code: from.language_code ?? null,
-        last_active_at: now,   // correct column name
-        last_interaction: now, // alias column
-      },
-      { onConflict: "telegram_id" },
-    )
-  if (error) {
-    console.error("[v0] upsertUser error:", error.message, error.details, error.hint)
+  // Build message text
+  const lines: string[] = [
+    "🔒 <b>Join Required Channels</b>",
+    "",
+    "To access this content, please join the following:",
+    "",
+  ]
+  pending.forEach((s, i) => {
+    const icon = s.type === "channel" ? "📢" : "👥"
+    const lock = s.visibility === "private" ? "🔐" : "🌐"
+    lines.push(`${i + 1}. ${icon} ${lock} <b>${s.name}</b>`)
+    if (s.join_message) lines.push(`   <i>${s.join_message}</i>`)
+  })
+  lines.push("")
+  lines.push("After joining, press the <b>✅ I've Joined</b> button below.")
+
+  // Build inline keyboard — one row per sponsor + verify button at bottom
+  const sponsorRows = pending.map((s) => [
+    { text: `Join ${s.name}`, url: s.url },
+  ])
+  const keyboard = {
+    inline_keyboard: [
+      ...sponsorRows,
+      [{ text: "✅ I've Joined — Verify", callback_data: "verify_sponsors" }],
+    ],
   }
-  return error
+
+  return sendMessage(token, chatId, lines.join("\n"), {
+    reply_markup: keyboard,
+  })
 }
 
-// ── check if user is new ─────────────────────────────────────────────────────
-async function isNewUser(
-  supabase: ReturnType<typeof createClient>,
-  telegramId: number,
-): Promise<boolean> {
+// ── approve join request ──────────────────────────────────────────────────────
+async function approveChatJoinRequest(token: string, chatId: number, userId: number) {
+  const res = await fetch(`https://api.telegram.org/bot${token}/approveChatJoinRequest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, user_id: userId }),
+  })
+  const json = await res.json()
+  if (!json.ok) console.error("[v0] approveChatJoinRequest failed:", json.description)
+  return json.ok
+}
+
+// ── answer callback query (removes loading spinner on button) ─────────────────
+async function answerCallbackQuery(token: string, callbackQueryId: string, text?: string) {
+  await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ callback_query_id: callbackQueryId, text, show_alert: false }),
+  })
+}
+
+// ── upsert telegram user ──────────────────────────────────────────────────────
+async function upsertUser(supabase: ReturnType<typeof createClient>, from: TelegramUser) {
+  const now = new Date().toISOString()
+  const { error } = await supabase.from("telegram_users").upsert(
+    {
+      telegram_id: from.id,
+      username: from.username ?? null,
+      first_name: from.first_name,
+      last_name: from.last_name ?? null,
+      is_bot: from.is_bot ?? false,
+      is_premium: from.is_premium ?? false,
+      language_code: from.language_code ?? null,
+      last_active_at: now,
+      last_interaction: now,
+    },
+    { onConflict: "telegram_id" },
+  )
+  if (error) console.error("[v0] upsertUser error:", error.message)
+}
+
+// ── check if user is new ──────────────────────────────────────────────────────
+async function isNewUser(supabase: ReturnType<typeof createClient>, telegramId: number) {
   const { data } = await supabase
     .from("telegram_users")
     .select("id")
@@ -128,53 +238,143 @@ async function isNewUser(
   return !data
 }
 
-// ── main webhook handler ─────────────────────────────────────────────────────
+// ── delete a bot message ──────────────────────────────────────────────────────
+async function deleteMessage(token: string, chatId: number, messageId: number) {
+  await fetch(`https://api.telegram.org/bot${token}/deleteMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, message_id: messageId }),
+  })
+}
+
+// ── main POST handler ─────────────────────────────────────────────────────────
 export async function POST(req: Request) {
   try {
     const body: TelegramUpdate = await req.json()
-    console.log("[v0] Webhook update received:", JSON.stringify(body).slice(0, 200))
-
-    const message = body.message ?? body.callback_query?.message
-    if (!message?.from) {
-      return Response.json({ ok: true })
-    }
 
     const supabase = getSupabase()
-    const from     = message.from
-    const chatId   = message.chat.id
-    const text     = message.text ?? ""
 
-    // Always upsert user on every interaction
-    const newUser  = await isNewUser(supabase, from.id)
-    const upsertErr = await upsertUser(supabase, from)
+    // ── 1. Handle chat_join_request (private channel auto-approve) ────────────
+    if (body.chat_join_request) {
+      const joinReq = body.chat_join_request
+      const from = joinReq.from
+      await upsertUser(supabase, from)
 
-    if (upsertErr) {
-      // Still respond to Telegram even if DB write fails
-      console.error("[v0] DB write failed but continuing")
-    }
+      const { data: sponsor } = await supabase
+        .from("sponsors")
+        .select("auto_approve_requests, greeting_message")
+        .eq("chat_id", joinReq.chat.id)
+        .eq("is_active", true)
+        .maybeSingle()
 
-    // Fetch bot config (token + welcome message set by admin)
-    const config = await getBotConfig(supabase)
-    if (!config) {
-      console.error("[v0] No bot config found in bot_settings — save token in Admin > Bot Settings")
+      if (sponsor?.auto_approve_requests) {
+        const config = await getBotConfig(supabase)
+        if (config) {
+          const approved = await approveChatJoinRequest(config.token, joinReq.chat.id, from.id)
+          if (approved && sponsor.greeting_message) {
+            const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
+            const text = sponsor.greeting_message
+              .replace(/\{name\}/gi, name)
+              .replace(/\{first_name\}/gi, from.first_name)
+              .replace(/\{chat\}/gi, joinReq.chat.title)
+            await sendMessage(config.token, from.id, text)
+          }
+        }
+      }
       return Response.json({ ok: true })
     }
 
-    // Handle /start
+    // ── 2. Handle callback_query (user pressed "Verify" inline button) ────────
+    if (body.callback_query) {
+      const cq    = body.callback_query
+      const from  = cq.from
+      const chatId = cq.message?.chat.id ?? from.id
+
+      await upsertUser(supabase, from)
+
+      const config = await getBotConfig(supabase)
+      if (!config) return Response.json({ ok: true })
+
+      if (cq.data === "verify_sponsors") {
+        await answerCallbackQuery(config.token, cq.id, "Checking memberships...")
+
+        const allSponsors = await getActiveSponsors(supabase)
+        if (allSponsors.length === 0) {
+          // No sponsors configured — let user through
+          if (cq.message?.message_id) await deleteMessage(config.token, chatId, cq.message.message_id)
+          await sendMessage(config.token, chatId,
+            "✅ <b>Verified!</b> You can now access the content." +
+            (config.mini_app_url ? `\n\nOpen: ${config.mini_app_url}` : ""),
+          )
+          return Response.json({ ok: true })
+        }
+
+        const pending = await getPendingSponsors(config.token, allSponsors, from.id)
+
+        if (pending.length === 0) {
+          // All joined — delete sponsor wall and send success
+          if (cq.message?.message_id) await deleteMessage(config.token, chatId, cq.message.message_id)
+          await sendMessage(config.token, chatId,
+            "✅ <b>All done!</b> You have joined all required channels.\n\nYou can now access the content." +
+            (config.mini_app_url ? `\n\n<a href="${config.mini_app_url}">Open App</a>` : ""),
+          )
+        } else {
+          // Still pending — resend updated sponsor wall
+          if (cq.message?.message_id) await deleteMessage(config.token, chatId, cq.message.message_id)
+          await sendSponsorWall(config.token, chatId, pending)
+          await answerCallbackQuery(config.token, cq.id, `Still need to join ${pending.length} channel${pending.length !== 1 ? "s" : ""}`)
+        }
+      }
+
+      return Response.json({ ok: true })
+    }
+
+    // ── 3. Handle regular messages ────────────────────────────────────────────
+    if (!body.message?.from) return Response.json({ ok: true })
+
+    const message = body.message
+    const from    = message.from
+    const chatId  = message.chat.id
+    const text    = message.text ?? ""
+
+    // Skip bot messages
+    if (from.is_bot) return Response.json({ ok: true })
+
+    await upsertUser(supabase, from)
+
+    const config = await getBotConfig(supabase)
+    if (!config) {
+      console.error("[v0] No bot config found — save token in Admin > Bot Settings")
+      return Response.json({ ok: true })
+    }
+
+    const newUser = await isNewUser(supabase, from.id)
+
+    // ── /start ────────────────────────────────────────────────────────────────
     if (text === "/start" || text.startsWith("/start ")) {
       const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
-      // Use admin-configured welcome message; replace {name} placeholder
       const welcomeText = config.welcome
         .replace(/\{name\}/gi, name)
         .replace(/\{first_name\}/gi, from.first_name)
         .replace(/\{username\}/gi, from.username ? `@${from.username}` : from.first_name)
-      const greeting = newUser ? welcomeText : `Welcome back, <b>${name}</b>! 👋`
+
+      const greeting = newUser ? welcomeText : `Welcome back, <b>${name}</b>!`
+
+      // After welcome, also run sponsor check
       await sendMessage(config.token, chatId, greeting)
-      console.log(`[v0] /start → ${name} (id:${from.id}) newUser=${newUser}`)
+
+      const allSponsors = await getActiveSponsors(supabase)
+      if (allSponsors.length > 0) {
+        const pending = await getPendingSponsors(config.token, allSponsors, from.id)
+        if (pending.length > 0) {
+          await sendSponsorWall(config.token, chatId, pending)
+        }
+      }
+
       return Response.json({ ok: true })
     }
 
-    // Handle /help
+    // ── /help ─────────────────────────────────────────────────────────────────
     if (text === "/help") {
       await sendMessage(config.token, chatId,
         "ℹ️ <b>Available Commands</b>\n\n" +
@@ -184,19 +384,46 @@ export async function POST(req: Request) {
       return Response.json({ ok: true })
     }
 
-    // Default reply for any other message
+    // ── Any other message (URL, text, etc.) → check sponsors first ────────────
+    const allSponsors = await getActiveSponsors(supabase)
+
+    if (allSponsors.length > 0) {
+      const pending = await getPendingSponsors(config.token, allSponsors, from.id)
+      if (pending.length > 0) {
+        // Show sponsor wall — do NOT process the message until user joins
+        await sendSponsorWall(config.token, chatId, pending)
+        return Response.json({ ok: true })
+      }
+    }
+
+    // All sponsors joined (or none configured) — process the message
+    // If it contains a URL/link, open the mini app
+    const hasUrl = message.entities?.some(e => e.type === "url" || e.type === "text_link")
+    if (hasUrl && config.mini_app_url) {
+      await sendMessage(config.token, chatId,
+        "✅ <b>Access granted!</b>\n\nOpen the app to watch:",
+        {
+          reply_markup: {
+            inline_keyboard: [[
+              { text: "Open App", web_app: { url: config.mini_app_url } },
+            ]],
+          },
+        },
+      )
+      return Response.json({ ok: true })
+    }
+
+    // Generic fallback
     await sendMessage(config.token, chatId,
-      "✅ Message received! Use /help for available commands.",
+      "Send a video link to start watching, or use /help for available commands.",
     )
 
     return Response.json({ ok: true })
   } catch (err) {
     console.error("[v0] Telegram webhook error:", err)
-    // Always return 200 to Telegram so it doesn't retry
     return Response.json({ ok: true })
   }
 }
 
-// Telegram requires the webhook endpoint to return 200 quickly
 export const runtime = "nodejs"
-export const maxDuration = 10
+export const maxDuration = 30

@@ -61,9 +61,12 @@ export async function POST(req: Request) {
     const pending: typeof sponsors = []
 
     for (const sponsor of sponsors) {
-      // For public channels/groups without chat_id we can't verify — skip check
-      if (!sponsor.chat_id) continue
-
+      // No chat_id → can't verify programmatically, always show as required
+      if (!sponsor.chat_id) {
+        pending.push(sponsor)
+        continue
+      }
+      // Has chat_id → verify via Telegram getChatMember
       const isMember = await checkChatMember(botData.bot_token, sponsor.chat_id, telegram_id)
       if (!isMember) {
         pending.push(sponsor)
