@@ -457,98 +457,105 @@ export async function POST(req: Request) {
 
     // ── All sponsors joined — process the message ─────────────────────────────
 
-    // ── Terabox URL detected ──────────────────────────────────────────────────
+    // ── Terabox URLs detected ─────────────────────────────────────────────────
     if (isTeraboxUrl(text)) {
-      const teraUrl = extractTeraboxUrl(text)!
+      // Extract every unique /s/ link from the message (supports 50+ links)
+      const teraUrls = extractAllTeraboxUrls(text)
 
-      // Send a "processing" message immediately so user knows something is happening
+      // Send single processing indicator for the entire batch
       const processingMsg = await sendMessage(
         config.token,
         chatId,
-        "⏳ <b>Processing your Terabox link...</b>\n\nPlease wait.",
+        teraUrls.length > 1
+          ? `⏳ <b>Processing ${teraUrls.length} Terabox links...</b>\n\nPlease wait.`
+          : "⏳ <b>Processing your Terabox link...</b>\n\nPlease wait.",
       )
 
-      try {
-        const result = await resolveTeraboxLink(teraUrl)
+      let anySuccess = false
 
-        // Delete the processing message
-        if (processingMsg?.result?.message_id) {
-          await deleteMessage(config.token, chatId, processingMsg.result.message_id)
-        }
+      for (const teraUrl of teraUrls) {
+        try {
+          const result = await resolveTeraboxLink(teraUrl)
 
-        if (result.status !== "success" || !result.list?.length) {
-          await sendMessage(
-            config.token,
-            chatId,
-            "❌ <b>Could not resolve this Terabox link.</b>\n\nThe link may be expired or invalid.",
-          )
-          return Response.json({ ok: true })
-        }
+          if (result.status !== "success" || !result.list?.length) {
+            await sendMessage(
+              config.token,
+              chatId,
+              `❌ <b>Could not resolve:</b> <code>${teraUrl}</code>\n\nLink may be expired or invalid.`,
+            )
+            continue
+          }
 
-        // Send each file as a separate message (most share links have 1 file)
-        for (const file of result.list) {
-          const caption = buildTeraboxMessage(file, teraUrl)
+          anySuccess = true
 
-          // Build inline keyboard ─────────────────────────────────────────────
-          const buttons: { text: string; url: string }[][] = []
+          // Each file in the response gets its own message
+          for (const file of result.list) {
+            const caption = buildTeraboxMessage(file, teraUrl)
 
-          // Row 1: Stream quality buttons (sorted: 360p, 480p, 720p, 1080p)
-          const streamEntries = Object.entries(file.fast_stream_url ?? {})
-            .sort(([a], [b]) => parseInt(a) - parseInt(b))
-          if (streamEntries.length > 0) {
-            // Split into rows of max 3 buttons each
-            const streamBtns = streamEntries.map(([q, u]) => ({ text: `▶ Watch ${q}`, url: u }))
-            for (let i = 0; i < streamBtns.length; i += 3) {
-              buttons.push(streamBtns.slice(i, i + 3))
+            const buttons: { text: string; url: string }[][] = []
+
+            // Stream quality rows sorted low → high, max 3 per row
+            const streamEntries = Object.entries(file.fast_stream_url ?? {})
+              .sort(([a], [b]) => parseInt(a) - parseInt(b))
+            if (streamEntries.length > 0) {
+              const streamBtns = streamEntries.map(([q, u]) => ({ text: `▶ Watch ${q}`, url: u }))
+              for (let i = 0; i < streamBtns.length; i += 3) {
+                buttons.push(streamBtns.slice(i, i + 3))
+              }
+            }
+
+            // Download row
+            const dlRow: { text: string; url: string }[] = []
+            if (file.normal_dlink) dlRow.push({ text: "⬇ Download", url: file.normal_dlink })
+            if (file.zip_dlink && file.zip_dlink !== file.normal_dlink) {
+              dlRow.push({ text: "Download ZIP", url: file.zip_dlink })
+            }
+            if (dlRow.length > 0) buttons.push(dlRow)
+
+            const replyMarkup = buttons.length > 0 ? { inline_keyboard: buttons } : undefined
+
+            if (file.thumbnail) {
+              await sendPhoto(config.token, chatId, file.thumbnail, caption, { reply_markup: replyMarkup })
+            } else {
+              await sendMessage(config.token, chatId, caption, { reply_markup: replyMarkup })
             }
           }
 
-          // Row N: Download buttons
-          const dlRow: { text: string; url: string }[] = []
-          if (file.normal_dlink) dlRow.push({ text: "⬇ Download", url: file.normal_dlink })
-          if (file.zip_dlink && file.zip_dlink !== file.normal_dlink) {
-            dlRow.push({ text: "Download ZIP", url: file.zip_dlink })
+          // Folder ZIP button when share contains multiple files
+          if (result.total_files > 1 && result.folder_zip_dlink) {
+            await sendMessage(
+              config.token,
+              chatId,
+              `📁 <b>Folder — ${result.total_files} files</b>`,
+              {
+                reply_markup: {
+                  inline_keyboard: [[
+                    { text: "⬇ Download All (ZIP)", url: result.folder_zip_dlink },
+                  ]],
+                },
+              },
+            )
           }
-          if (dlRow.length > 0) buttons.push(dlRow)
-
-          const replyMarkup = buttons.length > 0 ? { inline_keyboard: buttons } : undefined
-
-          // Send photo with caption if thumbnail available, else plain text
-          if (file.thumbnail) {
-            await sendPhoto(config.token, chatId, file.thumbnail, caption, {
-              reply_markup: replyMarkup,
-            })
-          } else {
-            await sendMessage(config.token, chatId, caption, {
-              reply_markup: replyMarkup,
-            })
-          }
-        }
-
-        // If folder zip is available (multiple files)
-        if (result.total_files > 1 && result.folder_zip_dlink) {
+        } catch (teraErr) {
+          console.error("[v0] Terabox resolve error for", teraUrl, teraErr)
           await sendMessage(
             config.token,
             chatId,
-            `📁 <b>Folder contains ${result.total_files} files.</b>`,
-            {
-              reply_markup: {
-                inline_keyboard: [[
-                  { text: "⬇️ Download All (ZIP)", url: result.folder_zip_dlink },
-                ]],
-              },
-            },
+            `❌ <b>Failed to process:</b> <code>${teraUrl}</code>`,
           )
         }
-      } catch (teraErr) {
-        console.error("[v0] Terabox resolve error:", teraErr)
-        if (processingMsg?.result?.message_id) {
-          await deleteMessage(config.token, chatId, processingMsg.result.message_id)
-        }
+      }
+
+      // Delete the processing indicator once all links are handled
+      if (processingMsg?.result?.message_id) {
+        await deleteMessage(config.token, chatId, processingMsg.result.message_id)
+      }
+
+      if (!anySuccess) {
         await sendMessage(
           config.token,
           chatId,
-          "❌ <b>Failed to process this Terabox link.</b>\n\nPlease try again later.",
+          "❌ <b>None of the Terabox links could be resolved.</b>\n\nLinks may be expired or invalid.",
         )
       }
 
