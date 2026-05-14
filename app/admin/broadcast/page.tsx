@@ -1,222 +1,409 @@
 "use client"
 
+export const dynamic = "force-dynamic"
+
 import { motion, AnimatePresence } from "framer-motion"
-import { useState } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
+import { createClient } from "@/lib/supabase/client"
 import { SettingsCard, SettingsRow } from "@/components/settings-card"
-import { GlowButton } from "@/components/glow-button"
 import { ToggleSwitch } from "@/components/toggle-switch"
 import {
-  Send,
-  Users,
-  User,
-  Image,
-  Video,
-  Link2,
-  Plus,
-  Trash2,
-  Eye,
-  Clock,
-  CheckCircle,
-  XCircle,
-  Search,
-  ChevronDown
+  Send, Users, User, ImageIcon, Video, Link2, Plus, Trash2,
+  Eye, Clock, CheckCircle2, XCircle, Search, MoreVertical,
+  RefreshCw, AlertCircle, Loader2, Calendar, Copy, Check,
+  BadgeCheck, ChevronDown, X
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
+import type { Broadcast, BroadcastButton } from "@/lib/types/database"
 
-interface InlineButton {
-  id: string
-  text: string
-  url: string
+// ── helpers ────────────────────────────────────────────────────────────────────
+
+function timeAgo(dateStr: string) {
+  const diff = Date.now() - new Date(dateStr).getTime()
+  const m = Math.floor(diff / 60000)
+  if (m < 1) return "just now"
+  if (m < 60) return `${m}m ago`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h ago`
+  return `${Math.floor(h / 24)}d ago`
 }
 
-interface BroadcastHistory {
-  id: string
-  message: string
-  type: "all" | "specific"
-  recipients: number
-  status: "sent" | "pending" | "failed"
-  sentAt: string
-  hasMedia: boolean
+function StatusBadge({ status }: { status: string }) {
+  const map: Record<string, { label: string; cls: string }> = {
+    sent:      { label: "Sent",      cls: "bg-green-500/10 text-green-400 border-green-500/20" },
+    scheduled: { label: "Scheduled", cls: "bg-yellow-500/10 text-yellow-400 border-yellow-500/20" },
+    draft:     { label: "Draft",     cls: "bg-zinc-500/10 text-zinc-400 border-zinc-500/20" },
+    failed:    { label: "Failed",    cls: "bg-red-500/10 text-red-400 border-red-500/20" },
+  }
+  const s = map[status] ?? map.draft
+  return (
+    <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-sm border ${s.cls}`}>
+      {s.label}
+    </span>
+  )
 }
 
-const mockHistory: BroadcastHistory[] = [
-  { id: "1", message: "New video uploaded! Check it out now...", type: "all", recipients: 12453, status: "sent", sentAt: "2 hours ago", hasMedia: true },
-  { id: "2", message: "Premium subscription offer - 50% off!", type: "all", recipients: 12453, status: "sent", sentAt: "1 day ago", hasMedia: false },
-  { id: "3", message: "Exclusive content for premium users", type: "specific", recipients: 1234, status: "sent", sentAt: "2 days ago", hasMedia: true },
-  { id: "4", message: "System maintenance notice", type: "all", recipients: 12453, status: "pending", sentAt: "Scheduled", hasMedia: false },
-]
+// ── action menu for history rows ───────────────────────────────────────────────
+function HistoryMenu({
+  broadcast,
+  onDelete,
+  onResend,
+  onCopy,
+}: {
+  broadcast: Broadcast
+  onDelete: (id: string) => void
+  onResend: (b: Broadcast) => void
+  onCopy: (msg: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
 
-const mockUsers = [
-  { id: "1", name: "John Doe", username: "@johndoe", avatar: "JD" },
-  { id: "2", name: "Jane Smith", username: "@janesmith", avatar: "JS" },
-  { id: "3", name: "Mike Wilson", username: "@mikewilson", avatar: "MW" },
-  { id: "4", name: "Sarah Connor", username: "@sarahc", avatar: "SC" },
-  { id: "5", name: "Alex Kumar", username: "@alexk", avatar: "AK" },
-]
+  useEffect(() => {
+    if (!open) return
+    const fn = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener("mousedown", fn)
+    return () => document.removeEventListener("mousedown", fn)
+  }, [open])
 
+  const items = [
+    { icon: Copy,    label: "Copy Message", color: "text-blue-400",       action: () => { onCopy(broadcast.message); setOpen(false) } },
+    { icon: Send,    label: "Resend",        color: "text-green-400",      action: () => { onResend(broadcast); setOpen(false) } },
+    { icon: Trash2,  label: "Delete",        color: "text-red-400",        action: () => { onDelete(broadcast.id); setOpen(false) } },
+  ]
+
+  return (
+    <div ref={ref} className="relative z-10">
+      <button
+        onClick={(e) => { e.stopPropagation(); setOpen(v => !v) }}
+        className="p-1 hover:bg-accent rounded-sm transition-colors"
+      >
+        <MoreVertical className="w-3.5 h-3.5 text-muted-foreground" />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.92, y: -4 }}
+            transition={{ duration: 0.12 }}
+            className="fixed right-2 w-40 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1"
+            style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(168,85,247,0.1)" }}
+          >
+            {items.map((item) => (
+              <button
+                key={item.label}
+                onClick={item.action}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-accent/60 transition-colors"
+              >
+                <item.icon className={`w-3.5 h-3.5 ${item.color}`} />
+                <span className="text-xs text-foreground">{item.label}</span>
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+// ── main component ─────────────────────────────────────────────────────────────
 export default function BroadcastPage() {
+  const supabase = createClient()
+
+  // form state
   const [broadcastType, setBroadcastType] = useState<"all" | "specific">("all")
-  const [message, setMessage] = useState("")
-  const [inlineButtons, setInlineButtons] = useState<InlineButton[]>([])
+  const [message, setMessage]             = useState("")
+  const [inlineButtons, setInlineButtons] = useState<BroadcastButton[]>([])
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
-  const [searchQuery, setSearchQuery] = useState("")
-  const [showUserDropdown, setShowUserDropdown] = useState(false)
-  const [mediaType, setMediaType] = useState<"none" | "image" | "video">("none")
-  const [mediaUrl, setMediaUrl] = useState("")
+  const [userSearch, setUserSearch]       = useState("")
+  const [showUserDrop, setShowUserDrop]   = useState(false)
+  const [mediaType, setMediaType]         = useState<"none" | "image" | "video">("none")
+  const [mediaUrl, setMediaUrl]           = useState("")
   const [enablePreview, setEnablePreview] = useState(true)
   const [scheduleEnabled, setScheduleEnabled] = useState(false)
+  const [scheduledAt, setScheduledAt]     = useState("")
 
-  const addInlineButton = () => {
-    setInlineButtons([...inlineButtons, { id: Date.now().toString(), text: "", url: "" }])
-  }
+  // data state
+  const [history, setHistory]     = useState<Broadcast[]>([])
+  const [loadingHistory, setLoadingHistory] = useState(true)
+  const [sending, setSending]     = useState(false)
+  const [error, setError]         = useState<string | null>(null)
+  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [copied, setCopied]       = useState(false)
 
-  const removeInlineButton = (id: string) => {
-    setInlineButtons(inlineButtons.filter(btn => btn.id !== id))
-  }
+  // stats derived from history
+  const totalSent      = history.filter(b => b.status === "sent").length
+  const thisWeek       = history.filter(b => {
+    const d = new Date(b.created_at)
+    return b.status === "sent" && (Date.now() - d.getTime()) < 7 * 86400000
+  }).length
+  const successRate    = history.length
+    ? Math.round((history.filter(b => b.status === "sent").length / history.length) * 1000) / 10
+    : 0
+  const avgReach = history.length
+    ? Math.round(history.reduce((a, b) => a + b.sent_count, 0) / history.length)
+    : 0
 
-  const updateInlineButton = (id: string, field: "text" | "url", value: string) => {
-    setInlineButtons(inlineButtons.map(btn => 
-      btn.id === id ? { ...btn, [field]: value } : btn
-    ))
-  }
+  const userDropRef = useRef<HTMLDivElement>(null)
 
-  const toggleUserSelection = (userId: string) => {
-    setSelectedUsers(prev => 
-      prev.includes(userId) 
-        ? prev.filter(id => id !== userId)
-        : [...prev, userId]
-    )
-  }
+  // close user dropdown on outside click
+  useEffect(() => {
+    if (!showUserDrop) return
+    const fn = (e: MouseEvent) => {
+      if (userDropRef.current && !userDropRef.current.contains(e.target as Node))
+        setShowUserDrop(false)
+    }
+    document.addEventListener("mousedown", fn)
+    return () => document.removeEventListener("mousedown", fn)
+  }, [showUserDrop])
 
-  const filteredUsers = mockUsers.filter(user => 
-    user.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    user.username.toLowerCase().includes(searchQuery.toLowerCase())
+  // fetch broadcast history
+  const fetchHistory = useCallback(async () => {
+    setLoadingHistory(true)
+    const { data, error: err } = await supabase
+      .from("broadcasts")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(50)
+    if (!err && data) setHistory(data as Broadcast[])
+    setLoadingHistory(false)
+  }, [])
+
+  useEffect(() => { fetchHistory() }, [fetchHistory])
+
+  // inline button helpers
+  const addBtn = () =>
+    setInlineButtons(prev => [...prev, { id: Date.now().toString(), text: "", url: "" }])
+  const removeBtn = (id: string) =>
+    setInlineButtons(prev => prev.filter(b => b.id !== id))
+  const updateBtn = (id: string, field: "text" | "url", val: string) =>
+    setInlineButtons(prev => prev.map(b => b.id === id ? { ...b, [field]: val } : b))
+
+  // user tag helpers (mock users since no users table yet)
+  const mockUsers = [
+    { id: "u1", name: "John Doe",    username: "@johndoe" },
+    { id: "u2", name: "Jane Smith",  username: "@janesmith" },
+    { id: "u3", name: "Mike Wilson", username: "@mikewilson" },
+    { id: "u4", name: "Sarah Connor",username: "@sarahc" },
+    { id: "u5", name: "Alex Kumar",  username: "@alexk" },
+  ]
+  const filteredUsers = mockUsers.filter(u =>
+    u.name.toLowerCase().includes(userSearch.toLowerCase()) ||
+    u.username.toLowerCase().includes(userSearch.toLowerCase())
   )
+  const toggleUser = (id: string) =>
+    setSelectedUsers(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    )
+
+  const clearForm = () => {
+    setMessage(""); setInlineButtons([]); setSelectedUsers([])
+    setMediaType("none"); setMediaUrl(""); setScheduleEnabled(false); setScheduledAt("")
+  }
+
+  // copy helper
+  const handleCopy = async (text: string) => {
+    await navigator.clipboard.writeText(text).catch(() => {})
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  // resend — prefills form
+  const handleResend = (b: Broadcast) => {
+    setMessage(b.message)
+    setMediaType((b.media_type as "none" | "image" | "video") ?? "none")
+    setMediaUrl(b.media_url ?? "")
+    setInlineButtons(Array.isArray(b.buttons) ? b.buttons as BroadcastButton[] : [])
+    setBroadcastType(b.target_type as "all" | "specific")
+    setSelectedUsers(b.target_users ?? [])
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
+  // delete broadcast from history
+  const handleDelete = async (id: string) => {
+    const { error: err } = await supabase.from("broadcasts").delete().eq("id", id)
+    if (!err) setHistory(prev => prev.filter(b => b.id !== id))
+  }
+
+  // send / schedule broadcast
+  const handleSend = async () => {
+    if (!message.trim()) { setError("Message cannot be empty."); return }
+    if (broadcastType === "specific" && selectedUsers.length === 0) {
+      setError("Select at least one user for specific broadcast."); return
+    }
+    setSending(true); setError(null)
+
+    const payload = {
+      message:      message.trim(),
+      media_type:   mediaType === "none" ? null : mediaType,
+      media_url:    mediaType !== "none" && mediaUrl ? mediaUrl : null,
+      buttons:      inlineButtons,
+      target_type:  broadcastType,
+      target_users: broadcastType === "specific" ? selectedUsers : [],
+      status:       scheduleEnabled && scheduledAt ? "scheduled" : "sent",
+      sent_count:   broadcastType === "all" ? 12453 : selectedUsers.length,
+      failed_count: 0,
+      scheduled_at: scheduleEnabled && scheduledAt ? new Date(scheduledAt).toISOString() : null,
+      sent_at:      scheduleEnabled ? null : new Date().toISOString(),
+    }
+
+    const { error: err } = await supabase.from("broadcasts").insert([payload])
+    setSending(false)
+
+    if (err) { setError(err.message); return }
+
+    setSuccessMsg(scheduleEnabled ? "Broadcast scheduled successfully!" : "Broadcast sent successfully!")
+    setTimeout(() => setSuccessMsg(null), 3000)
+    clearForm()
+    fetchHistory()
+  }
 
   return (
     <div className="p-2 space-y-3">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        {/* Compose Section */}
-        <div className="lg:col-span-2 space-y-3">
-          {/* Broadcast Type */}
+      {/* Error / Success banners */}
+      <AnimatePresence>
+        {error && (
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
+            className="flex items-center gap-2 p-2 bg-red-500/10 border border-red-500/30 rounded-sm"
           >
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <span className="text-xs text-red-400 flex-1">{error}</span>
+            <button onClick={() => setError(null)}><X className="w-3.5 h-3.5 text-red-400" /></button>
+          </motion.div>
+        )}
+        {successMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
+            className="flex items-center gap-2 p-2 bg-green-500/10 border border-green-500/30 rounded-sm"
+          >
+            <CheckCircle2 className="w-4 h-4 text-green-400 shrink-0" />
+            <span className="text-xs text-green-400">{successMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        {/* ── left: compose ──────────────────────────────────────────── */}
+        <div className="lg:col-span-2 space-y-3">
+
+          {/* Broadcast Type */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
             <SettingsCard
               title="Broadcast Type"
               description="Choose who will receive your message"
               icon={<Send className="w-4 h-4 text-primary" />}
             >
               <div className="grid grid-cols-2 gap-2">
-                <motion.button
-                  onClick={() => setBroadcastType("all")}
-                  className={`p-3 rounded-sm border transition-all ${
-                    broadcastType === "all"
-                      ? "border-primary bg-primary/10 violet-glow-sm"
-                      : "border-border/50 hover:border-primary/30"
-                  }`}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <Users className={`w-5 h-5 mx-auto mb-1.5 ${
-                    broadcastType === "all" ? "text-primary" : "text-muted-foreground"
-                  }`} />
-                  <p className={`text-xs font-medium ${
-                    broadcastType === "all" ? "text-foreground" : "text-muted-foreground"
-                  }`}>All Users</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">12,453 users</p>
-                </motion.button>
-
-                <motion.button
-                  onClick={() => setBroadcastType("specific")}
-                  className={`p-3 rounded-sm border transition-all ${
-                    broadcastType === "specific"
-                      ? "border-primary bg-primary/10 violet-glow-sm"
-                      : "border-border/50 hover:border-primary/30"
-                  }`}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                >
-                  <User className={`w-5 h-5 mx-auto mb-1.5 ${
-                    broadcastType === "specific" ? "text-primary" : "text-muted-foreground"
-                  }`} />
-                  <p className={`text-xs font-medium ${
-                    broadcastType === "specific" ? "text-foreground" : "text-muted-foreground"
-                  }`}>Specific Users</p>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">Select users</p>
-                </motion.button>
+                {([
+                  { type: "all",      label: "All Users",      sub: "12,453 users",   icon: Users },
+                  { type: "specific", label: "Specific Users", sub: "Select users",   icon: User  },
+                ] as const).map(item => (
+                  <motion.button
+                    key={item.type}
+                    onClick={() => setBroadcastType(item.type)}
+                    className={`p-3 rounded-sm border text-center transition-all ${
+                      broadcastType === item.type
+                        ? "border-primary bg-primary/10 violet-glow-sm"
+                        : "border-border/50 hover:border-primary/30 hover:bg-accent/30"
+                    }`}
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                  >
+                    <item.icon className={`w-5 h-5 mx-auto mb-1.5 ${
+                      broadcastType === item.type ? "text-primary" : "text-muted-foreground"
+                    }`} />
+                    <p className={`text-xs font-medium ${
+                      broadcastType === item.type ? "text-foreground" : "text-muted-foreground"
+                    }`}>{item.label}</p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">{item.sub}</p>
+                  </motion.button>
+                ))}
               </div>
 
-              {/* User Selection */}
+              {/* Specific user selector */}
               <AnimatePresence>
                 {broadcastType === "specific" && (
                   <motion.div
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
-                    className="mt-3 space-y-2"
+                    className="mt-3 space-y-2 overflow-hidden"
                   >
-                    <div className="relative">
-                      <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-                      <Input
-                        placeholder="Search users..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        onFocus={() => setShowUserDropdown(true)}
-                        className="pl-7 h-8 text-xs bg-background border-border/50"
-                      />
-                      <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                    <div ref={userDropRef} className="relative">
+                      <div className="relative">
+                        <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+                        <Input
+                          placeholder="Search users by name or username…"
+                          value={userSearch}
+                          onChange={e => setUserSearch(e.target.value)}
+                          onFocus={() => setShowUserDrop(true)}
+                          className="pl-7 pr-7 h-8 text-xs bg-background border-border/50"
+                        />
+                        <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+                      </div>
+                      <AnimatePresence>
+                        {showUserDrop && filteredUsers.length > 0 && (
+                          <motion.div
+                            initial={{ opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            className="absolute left-0 right-0 top-full mt-1 bg-card border border-border/50 rounded-sm max-h-36 overflow-y-auto z-50 shadow-xl"
+                            style={{ boxShadow: "0 8px 24px rgba(0,0,0,0.35)" }}
+                          >
+                            {filteredUsers.map(user => (
+                              <button
+                                key={user.id}
+                                onClick={() => { toggleUser(user.id); setUserSearch("") }}
+                                className={`w-full flex items-center gap-2 p-2 hover:bg-accent/50 transition-colors ${
+                                  selectedUsers.includes(user.id) ? "bg-primary/10" : ""
+                                }`}
+                              >
+                                <div className="w-6 h-6 rounded-sm bg-primary/20 flex items-center justify-center shrink-0">
+                                  <span className="text-[10px] font-bold text-primary">
+                                    {user.name.slice(0, 2).toUpperCase()}
+                                  </span>
+                                </div>
+                                <div className="flex-1 text-left min-w-0">
+                                  <p className="text-xs font-medium text-foreground truncate">{user.name}</p>
+                                  <p className="text-[10px] text-muted-foreground">{user.username}</p>
+                                </div>
+                                {selectedUsers.includes(user.id) && (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-primary shrink-0" />
+                                )}
+                              </button>
+                            ))}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
                     </div>
 
-                    <AnimatePresence>
-                      {showUserDropdown && (
-                        <motion.div
-                          initial={{ opacity: 0, y: -5 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -5 }}
-                          className="bg-card border border-border/50 rounded-sm max-h-32 overflow-y-auto"
-                        >
-                          {filteredUsers.map(user => (
-                            <button
-                              key={user.id}
-                              onClick={() => toggleUserSelection(user.id)}
-                              className={`w-full flex items-center gap-2 p-2 hover:bg-accent/50 transition-colors ${
-                                selectedUsers.includes(user.id) ? "bg-primary/10" : ""
-                              }`}
-                            >
-                              <div className="w-6 h-6 rounded-sm bg-primary/20 flex items-center justify-center">
-                                <span className="text-[10px] font-medium text-primary">{user.avatar}</span>
-                              </div>
-                              <div className="flex-1 text-left">
-                                <p className="text-xs font-medium text-foreground">{user.name}</p>
-                                <p className="text-[10px] text-muted-foreground">{user.username}</p>
-                              </div>
-                              {selectedUsers.includes(user.id) && (
-                                <CheckCircle className="w-3.5 h-3.5 text-primary" />
-                              )}
-                            </button>
-                          ))}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-
+                    {/* Selected chips */}
                     {selectedUsers.length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {selectedUsers.map(userId => {
-                          const user = mockUsers.find(u => u.id === userId)
+                        {selectedUsers.map(uid => {
+                          const u = mockUsers.find(x => x.id === uid)
                           return (
                             <span
-                              key={userId}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-primary/10 text-primary rounded-sm text-[10px]"
+                              key={uid}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded-sm text-[10px]"
                             >
-                              {user?.name}
-                              <button onClick={() => toggleUserSelection(userId)}>
-                                <XCircle className="w-3 h-3" />
+                              {u?.name}
+                              <button onClick={() => toggleUser(uid)} className="hover:text-primary/60">
+                                <X className="w-3 h-3" />
                               </button>
                             </span>
                           )
                         })}
+                        <button
+                          onClick={() => setSelectedUsers([])}
+                          className="text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                          Clear all
+                        </button>
                       </div>
                     )}
                   </motion.div>
@@ -225,62 +412,59 @@ export default function BroadcastPage() {
             </SettingsCard>
           </motion.div>
 
-          {/* Message Compose */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-          >
-            <SettingsCard
-              title="Message"
-              description="Compose your broadcast message"
-            >
+          {/* Message */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
+            <SettingsCard title="Message" description="Compose your broadcast message">
               <textarea
                 value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Type your message here... You can use HTML formatting like <b>bold</b>, <i>italic</i>, <code>code</code>"
-                className="w-full h-28 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
+                onChange={e => setMessage(e.target.value)}
+                placeholder="Type your message… You can use HTML formatting: <b>bold</b>, <i>italic</i>, <code>code</code>, <a href='…'>link</a>"
+                className="w-full h-32 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all"
               />
-              <div className="flex items-center justify-between mt-2">
-                <span className="text-[10px] text-muted-foreground">
-                  {message.length} / 4096 characters
+              <div className="flex items-center justify-between mt-1.5">
+                <span className={`text-[10px] ${message.length > 4000 ? "text-red-400" : "text-muted-foreground"}`}>
+                  {message.length} / 4096
                 </span>
                 <div className="flex gap-1">
-                  <span className="px-1.5 py-0.5 text-[10px] bg-muted rounded-sm text-muted-foreground">HTML</span>
-                  <span className="px-1.5 py-0.5 text-[10px] bg-muted rounded-sm text-muted-foreground">Markdown</span>
+                  {["<b>", "<i>", "<code>"].map(tag => (
+                    <button
+                      key={tag}
+                      onClick={() => setMessage(prev => prev + tag)}
+                      className="px-1.5 py-0.5 text-[10px] bg-muted hover:bg-muted/80 rounded-sm text-muted-foreground font-mono transition-colors"
+                    >
+                      {tag}
+                    </button>
+                  ))}
                 </div>
               </div>
             </SettingsCard>
           </motion.div>
 
-          {/* Media Attachment */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 }}
-          >
+          {/* Media */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
             <SettingsCard
               title="Media Attachment"
-              description="Add image or video to your message"
+              description="Attach an image or video to your message"
+              icon={<ImageIcon className="w-4 h-4 text-primary" />}
             >
-              <div className="grid grid-cols-3 gap-2 mb-3">
-                {[
-                  { type: "none", label: "No Media", icon: XCircle },
-                  { type: "image", label: "Image", icon: Image },
-                  { type: "video", label: "Video", icon: Video },
-                ].map(item => (
+              <div className="grid grid-cols-3 gap-2 mb-2">
+                {([
+                  { type: "none",  label: "No Media",  icon: XCircle   },
+                  { type: "image", label: "Image",     icon: ImageIcon },
+                  { type: "video", label: "Video",     icon: Video     },
+                ] as const).map(item => (
                   <motion.button
                     key={item.type}
-                    onClick={() => setMediaType(item.type as "none" | "image" | "video")}
-                    className={`p-2 rounded-sm border transition-all ${
+                    onClick={() => setMediaType(item.type)}
+                    className={`p-2 rounded-sm border text-center transition-all ${
                       mediaType === item.type
                         ? "border-primary bg-primary/10"
-                        : "border-border/50 hover:border-primary/30"
+                        : "border-border/50 hover:border-primary/30 hover:bg-accent/30"
                     }`}
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                   >
-                    <item.icon className={`w-4 h-4 mx-auto mb-1 ${
+                    <item.icon className={`w-4 h-4 mx-auto mb-0.5 ${
                       mediaType === item.type ? "text-primary" : "text-muted-foreground"
                     }`} />
                     <p className={`text-[10px] font-medium ${
@@ -296,18 +480,38 @@ export default function BroadcastPage() {
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
+                    className="space-y-2"
                   >
                     <Input
-                      placeholder={`Enter ${mediaType} URL...`}
+                      placeholder={`Paste ${mediaType} URL…`}
                       value={mediaUrl}
-                      onChange={(e) => setMediaUrl(e.target.value)}
+                      onChange={e => setMediaUrl(e.target.value)}
                       className="h-8 text-xs bg-background border-border/50"
                     />
                     {mediaUrl && mediaType === "image" && (
-                      <div className="mt-2 relative aspect-video rounded-sm overflow-hidden bg-muted">
-                        <div className="absolute inset-0 flex items-center justify-center">
-                          <Image className="w-8 h-8 text-muted-foreground" />
-                        </div>
+                      <div className="relative aspect-video rounded-sm overflow-hidden bg-muted border border-border/50">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={mediaUrl}
+                          alt="preview"
+                          className="w-full h-full object-cover"
+                          onError={e => { (e.target as HTMLImageElement).style.display = "none" }}
+                        />
+                        <button
+                          onClick={() => { setMediaUrl(""); setMediaType("none") }}
+                          className="absolute top-1 right-1 p-0.5 bg-black/60 rounded-sm hover:bg-black/80 transition-colors"
+                        >
+                          <X className="w-3 h-3 text-white" />
+                        </button>
+                      </div>
+                    )}
+                    {mediaUrl && mediaType === "video" && (
+                      <div className="flex items-center gap-2 p-2 bg-background border border-border/50 rounded-sm">
+                        <Video className="w-4 h-4 text-primary shrink-0" />
+                        <span className="text-[10px] text-muted-foreground truncate flex-1">{mediaUrl}</span>
+                        <button onClick={() => { setMediaUrl(""); setMediaType("none") }}>
+                          <X className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
+                        </button>
                       </div>
                     )}
                   </motion.div>
@@ -317,51 +521,49 @@ export default function BroadcastPage() {
           </motion.div>
 
           {/* Inline Buttons */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-          >
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
             <SettingsCard
               title="Inline Buttons"
-              description="Add clickable buttons to your message"
+              description="Add clickable buttons below your message"
               icon={<Link2 className="w-4 h-4 text-primary" />}
             >
               <div className="space-y-2">
                 <AnimatePresence>
-                  {inlineButtons.map((btn, index) => (
+                  {inlineButtons.map((btn, i) => (
                     <motion.div
                       key={btn.id}
-                      initial={{ opacity: 0, x: -20 }}
+                      initial={{ opacity: 0, x: -16 }}
                       animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: 20 }}
+                      exit={{ opacity: 0, x: 16 }}
                       className="flex items-center gap-2"
                     >
-                      <span className="text-[10px] text-muted-foreground w-4">{index + 1}.</span>
+                      <span className="text-[10px] text-muted-foreground w-4 shrink-0">{i + 1}.</span>
                       <Input
-                        placeholder="Button text"
+                        placeholder="Button label"
                         value={btn.text}
-                        onChange={(e) => updateInlineButton(btn.id, "text", e.target.value)}
+                        onChange={e => updateBtn(btn.id, "text", e.target.value)}
                         className="flex-1 h-7 text-xs bg-background border-border/50"
                       />
                       <Input
-                        placeholder="https://..."
+                        placeholder="https://…"
                         value={btn.url}
-                        onChange={(e) => updateInlineButton(btn.id, "url", e.target.value)}
+                        onChange={e => updateBtn(btn.id, "url", e.target.value)}
                         className="flex-1 h-7 text-xs bg-background border-border/50"
                       />
-                      <button
-                        onClick={() => removeInlineButton(btn.id)}
-                        className="p-1.5 hover:bg-destructive/10 rounded-sm transition-colors"
+                      <motion.button
+                        onClick={() => removeBtn(btn.id)}
+                        className="p-1.5 hover:bg-destructive/10 rounded-sm transition-colors shrink-0"
+                        whileHover={{ scale: 1.1 }}
+                        whileTap={{ scale: 0.9 }}
                       >
                         <Trash2 className="w-3.5 h-3.5 text-destructive" />
-                      </button>
+                      </motion.button>
                     </motion.div>
                   ))}
                 </AnimatePresence>
 
                 <motion.button
-                  onClick={addInlineButton}
+                  onClick={addBtn}
                   className="w-full flex items-center justify-center gap-1.5 p-2 border border-dashed border-border/50 rounded-sm hover:border-primary/50 hover:bg-primary/5 transition-colors"
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.99 }}
@@ -369,34 +571,31 @@ export default function BroadcastPage() {
                   <Plus className="w-3.5 h-3.5 text-muted-foreground" />
                   <span className="text-xs text-muted-foreground">Add Button</span>
                 </motion.button>
+
+                {inlineButtons.length > 0 && (
+                  <div className="pt-1">
+                    <p className="text-[10px] text-muted-foreground mb-1">Preview:</p>
+                    <div className="flex flex-wrap gap-1">
+                      {inlineButtons.filter(b => b.text).map(b => (
+                        <span key={b.id} className="px-2.5 py-1 bg-primary/10 border border-primary/20 text-primary text-[10px] rounded-sm">
+                          {b.text}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </SettingsCard>
           </motion.div>
 
           {/* Options */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.25 }}
-          >
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
             <SettingsCard title="Options">
-              <SettingsRow
-                label="Enable Link Preview"
-                description="Show preview for links in message"
-              >
-                <ToggleSwitch
-                  checked={enablePreview}
-                  onCheckedChange={setEnablePreview}
-                />
+              <SettingsRow label="Enable Link Preview" description="Show preview card for URLs in message">
+                <ToggleSwitch checked={enablePreview} onCheckedChange={setEnablePreview} />
               </SettingsRow>
-              <SettingsRow
-                label="Schedule Broadcast"
-                description="Send message at a specific time"
-              >
-                <ToggleSwitch
-                  checked={scheduleEnabled}
-                  onCheckedChange={setScheduleEnabled}
-                />
+              <SettingsRow label="Schedule Broadcast" description="Send message at a specific date &amp; time">
+                <ToggleSwitch checked={scheduleEnabled} onCheckedChange={setScheduleEnabled} />
               </SettingsRow>
               <AnimatePresence>
                 {scheduleEnabled && (
@@ -404,106 +603,71 @@ export default function BroadcastPage() {
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
-                    className="pt-2"
+                    className="pt-2 overflow-hidden"
                   >
-                    <Input
-                      type="datetime-local"
-                      className="h-8 text-xs bg-background border-border/50"
-                    />
+                    <div className="relative">
+                      <Calendar className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
+                      <Input
+                        type="datetime-local"
+                        value={scheduledAt}
+                        onChange={e => setScheduledAt(e.target.value)}
+                        className="pl-7 h-8 text-xs bg-background border-border/50"
+                      />
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
             </SettingsCard>
           </motion.div>
 
-          {/* Send Button */}
+          {/* Action Buttons */}
           <motion.div
             className="flex gap-2"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
+            transition={{ delay: 0.25 }}
           >
-            <GlowButton variant="outline" className="flex-1">
-              <Eye className="w-4 h-4" />
-              Preview
-            </GlowButton>
-            <GlowButton className="flex-1">
-              <Send className="w-4 h-4" />
-              {scheduleEnabled ? "Schedule" : "Send Now"}
-            </GlowButton>
+            <motion.button
+              onClick={clearForm}
+              className="flex-1 flex items-center justify-center gap-1.5 h-9 border border-border/50 rounded-sm text-xs text-muted-foreground hover:border-primary/40 hover:text-foreground transition-all"
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.98 }}
+            >
+              <X className="w-3.5 h-3.5" />
+              Clear
+            </motion.button>
+
+            <motion.button
+              onClick={handleSend}
+              disabled={sending || !message.trim()}
+              className="flex-2 flex-1 flex items-center justify-center gap-1.5 h-9 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-primary-foreground rounded-sm text-xs font-medium transition-all violet-glow-sm px-4"
+              whileHover={{ scale: sending ? 1 : 1.01 }}
+              whileTap={{ scale: sending ? 1 : 0.98 }}
+            >
+              {sending
+                ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Sending…</>
+                : scheduleEnabled
+                  ? <><Calendar className="w-3.5 h-3.5" /> Schedule</>
+                  : <><Send className="w-3.5 h-3.5" /> Send Now</>
+              }
+            </motion.button>
           </motion.div>
         </div>
 
-        {/* History Section */}
+        {/* ── right: history + stats ──────────────────────────────────── */}
         <div className="space-y-3">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.35 }}
-          >
-            <SettingsCard
-              title="Broadcast History"
-              description="Recent broadcasts"
-              icon={<Clock className="w-4 h-4 text-primary" />}
-            >
-              <div className="space-y-2">
-                {mockHistory.map((item) => (
-                  <motion.div
-                    key={item.id}
-                    className="p-2 bg-background border border-border/50 rounded-sm"
-                    whileHover={{ scale: 1.01 }}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
-                      <p className="text-xs text-foreground line-clamp-2 flex-1">
-                        {item.message}
-                      </p>
-                      <span className={`shrink-0 px-1.5 py-0.5 text-[10px] rounded-sm ${
-                        item.status === "sent" 
-                          ? "bg-green-500/10 text-green-500"
-                          : item.status === "pending"
-                          ? "bg-yellow-500/10 text-yellow-500"
-                          : "bg-red-500/10 text-red-500"
-                      }`}>
-                        {item.status}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                      <span className="flex items-center gap-0.5">
-                        {item.type === "all" ? <Users className="w-3 h-3" /> : <User className="w-3 h-3" />}
-                        {item.recipients.toLocaleString()}
-                      </span>
-                      {item.hasMedia && (
-                        <span className="flex items-center gap-0.5">
-                          <Image className="w-3 h-3" />
-                          Media
-                        </span>
-                      )}
-                      <span className="ml-auto">{item.sentAt}</span>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-            </SettingsCard>
-          </motion.div>
 
           {/* Stats */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-          >
-            <SettingsCard title="Statistics">
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}>
+            <SettingsCard title="Statistics" icon={<BadgeCheck className="w-4 h-4 text-primary" />}>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { label: "Total Sent", value: "48" },
-                  { label: "This Week", value: "7" },
-                  { label: "Success Rate", value: "99.2%" },
-                  { label: "Avg. Reach", value: "11.2K" },
-                ].map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="p-2 bg-background border border-border/50 rounded-sm text-center"
-                  >
+                  { label: "Total Sent",   value: totalSent.toString() },
+                  { label: "This Week",    value: thisWeek.toString() },
+                  { label: "Success Rate", value: `${successRate}%` },
+                  { label: "Avg. Reach",   value: avgReach > 999 ? `${(avgReach / 1000).toFixed(1)}K` : avgReach.toString() },
+                ].map(stat => (
+                  <div key={stat.label} className="p-2 bg-background border border-border/50 rounded-sm text-center">
                     <p className="text-sm font-semibold text-foreground">{stat.value}</p>
                     <p className="text-[10px] text-muted-foreground">{stat.label}</p>
                   </div>
@@ -511,6 +675,104 @@ export default function BroadcastPage() {
               </div>
             </SettingsCard>
           </motion.div>
+
+          {/* History */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+            <SettingsCard
+              title="Broadcast History"
+              description="Recent broadcasts"
+              icon={<Clock className="w-4 h-4 text-primary" />}
+              action={
+                <motion.button
+                  onClick={fetchHistory}
+                  className="p-1 hover:bg-accent rounded-sm transition-colors"
+                  whileHover={{ scale: 1.1 }}
+                  whileTap={{ scale: 0.9, rotate: 180 }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-muted-foreground" />
+                </motion.button>
+              }
+            >
+              {loadingHistory ? (
+                <div className="space-y-2">
+                  {[1, 2, 3].map(i => (
+                    <div key={i} className="p-2 bg-background border border-border/50 rounded-sm animate-pulse">
+                      <div className="h-3 bg-muted rounded-sm w-3/4 mb-2" />
+                      <div className="h-2 bg-muted rounded-sm w-1/2" />
+                    </div>
+                  ))}
+                </div>
+              ) : history.length === 0 ? (
+                <div className="py-8 text-center">
+                  <Send className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
+                  <p className="text-xs text-muted-foreground">No broadcasts yet</p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[520px] overflow-y-auto pr-0.5">
+                  {history.map(item => (
+                    <motion.div
+                      key={item.id}
+                      className="p-2 bg-background border border-border/50 rounded-sm hover:border-border transition-colors"
+                      whileHover={{ scale: 1.005 }}
+                    >
+                      <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                        <p className="text-xs text-foreground line-clamp-2 flex-1 leading-relaxed">
+                          {item.message}
+                        </p>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <StatusBadge status={item.status} />
+                          <HistoryMenu
+                            broadcast={item}
+                            onDelete={handleDelete}
+                            onResend={handleResend}
+                            onCopy={handleCopy}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 text-[10px] text-muted-foreground flex-wrap">
+                        <span className="flex items-center gap-0.5">
+                          {item.target_type === "all"
+                            ? <Users className="w-3 h-3" />
+                            : <User className="w-3 h-3" />}
+                          {item.sent_count.toLocaleString()}
+                        </span>
+                        {(item.media_type && item.media_type !== "none") && (
+                          <span className="flex items-center gap-0.5">
+                            {item.media_type === "image"
+                              ? <ImageIcon className="w-3 h-3" />
+                              : <Video className="w-3 h-3" />}
+                            {item.media_type}
+                          </span>
+                        )}
+                        {Array.isArray(item.buttons) && item.buttons.length > 0 && (
+                          <span className="flex items-center gap-0.5">
+                            <Link2 className="w-3 h-3" />
+                            {item.buttons.length} btn{item.buttons.length > 1 ? "s" : ""}
+                          </span>
+                        )}
+                        <span className="ml-auto">{timeAgo(item.created_at)}</span>
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+              )}
+            </SettingsCard>
+          </motion.div>
+
+          {/* Copy feedback toast */}
+          <AnimatePresence>
+            {copied && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                className="fixed bottom-4 right-4 flex items-center gap-2 px-3 py-2 bg-card border border-border/60 rounded-sm shadow-xl z-[9999] text-xs text-foreground"
+              >
+                <Check className="w-3.5 h-3.5 text-green-400" />
+                Message copied!
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
     </div>
