@@ -5,18 +5,27 @@
 export const TERABOX_API_URL = "https://xapiverse.com/api/terabox-pro"
 export const TERABOX_API_KEY = "sk_d90a0523e5a7209c00ee8da2fec3730e"
 
-// Domains that are valid Terabox share links
+// Domains that are valid Terabox share links (all known mirrors)
 export const TERABOX_DOMAINS = [
   "terabox.com",
   "1024terabox.com",
   "freeterabox.com",
   "4funbox.com",
   "teraboxlink.com",
+  "teraboxlinke.com",   // extra-e mirror
   "terabox.fun",
   "mirrobox.com",
   "nephobox.com",
   "momerybox.com",
   "tibibox.com",
+  "terasharelink.com",
+  "terafileshare.com",
+  "terabox.app",
+  "1024tera.com",
+  "gibibox.com",
+  "quatrevingtdixhuit.fr",
+  "teraboxlinky.com",
+  "teraboxshare.com",
 ]
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -45,30 +54,38 @@ export interface TeraboxApiResponse {
   message?: string // present on error
 }
 
-// ── Detect if a string is a Terabox URL ───────────────────────────────────────
+// ── Match a parsed hostname against our known domain list ─────────────────────
+function isTeraboxHostname(rawHostname: string): boolean {
+  const hostname = rawHostname.toLowerCase().replace(/^www\./, "")
+  // 1. Exact match or subdomain match  e.g. "terabox.com" or "dl.terabox.com"
+  if (TERABOX_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`))) return true
+  // 2. Fallback: hostname contains "terabox" keyword (catches new mirrors like
+  //    "teraboxlinke.com", "teraboxapp.com", "teraboxlink.net", etc.)
+  if (hostname.includes("terabox")) return true
+  return false
+}
+
+// ── Detect if a text string contains any Terabox URL ─────────────────────────
 export function isTeraboxUrl(text: string): boolean {
   try {
-    // Extract all URLs from text
     const urlRegex = /https?:\/\/[^\s]+/gi
     const matches = text.match(urlRegex) ?? []
-    return matches.some((url) => {
-      const hostname = new URL(url).hostname.replace("www.", "")
-      return TERABOX_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`))
+    return matches.some((raw) => {
+      try { return isTeraboxHostname(new URL(raw).hostname) } catch { return false }
     })
   } catch {
     return false
   }
 }
 
-// Extract first Terabox URL from a text string
+// ── Extract first Terabox URL from a text string ──────────────────────────────
 export function extractTeraboxUrl(text: string): string | null {
   try {
     const urlRegex = /https?:\/\/[^\s]+/gi
     const matches = text.match(urlRegex) ?? []
     return (
-      matches.find((url) => {
-        const hostname = new URL(url).hostname.replace("www.", "")
-        return TERABOX_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`))
+      matches.find((raw) => {
+        try { return isTeraboxHostname(new URL(raw).hostname) } catch { return false }
       }) ?? null
     )
   } catch {

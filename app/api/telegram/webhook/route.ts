@@ -106,34 +106,58 @@ async function getActiveSponsors(supabase: ReturnType<typeof createClient>): Pro
   return (data as Sponsor[]) ?? []
 }
 
-// ── check if user is member of a chat ────────────────────────────────────────
-async function isChatMember(token: string, chatId: number, userId: number): Promise<boolean> {
-  const res = await fetch(`https://api.telegram.org/bot${token}/getChatMember`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, user_id: userId }),
-  })
-  const json = await res.json()
-  if (!json.ok) return false
-  return ["member", "administrator", "creator"].includes(json.result?.status ?? "")
+// ── check membership — 3 states ───────────────────────────────────────────────
+// "member"       — confirmed joined
+// "not_member"   — confirmed NOT joined
+// "unverifiable" — bot not admin / no chat_id (cannot check programmatically)
+async function checkMembership(
+  token: string,
+  chatId: number,
+  userId: number,
+): Promise<"member" | "not_member" | "unverifiable"> {
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/getChatMember`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, user_id: userId }),
+    })
+    const json = await res.json()
+    if (!json.ok) {
+      console.error(`[v0] getChatMember failed for ${chatId}:`, json.description)
+      return "unverifiable"
+    }
+    const status: string = json.result?.status ?? "left"
+    return ["member", "administrator", "creator"].includes(status) ? "member" : "not_member"
+  } catch (err) {
+    console.error("[v0] getChatMember network error:", err)
+    return "unverifiable"
+  }
 }
 
-// ── get pending sponsors for a user ──────────────────────────────────────────
+// ── get pending sponsors ──────────────────────────────────────────────────────
+// onVerify=true → trust user for unverifiable sponsors (clicked Verify button)
 async function getPendingSponsors(
   token: string,
   sponsors: Sponsor[],
   userId: number,
+  onVerify = false,
 ): Promise<Sponsor[]> {
   const pending: Sponsor[] = []
   for (const sponsor of sponsors) {
-    // Public with no chat_id → can't verify, always show as required
     if (!sponsor.chat_id) {
-      pending.push(sponsor)
+      // No chat_id — can only show on first message; trust on Verify
+      if (!onVerify) pending.push(sponsor)
       continue
     }
-    // Private/public with chat_id → verify via getChatMember
-    const member = await isChatMember(token, sponsor.chat_id, userId)
-    if (!member) pending.push(sponsor)
+    const status = await checkMembership(token, sponsor.chat_id, userId)
+    if (status === "member") continue
+    if (status === "unverifiable") {
+      // Bot not admin — trust on Verify, show on first message
+      if (!onVerify) pending.push(sponsor)
+    } else {
+      // Confirmed not a member
+      pending.push(sponsor)
+    }
   }
   return pending
 }
@@ -152,6 +176,34 @@ async function sendMessage(
   })
   const json = await res.json()
   if (!json.ok) console.error("[v0] sendMessage failed:", json.description)
+  return json
+}
+
+// ── send a photo with caption via Bot API ─────────────────────────────────────
+async function sendPhoto(
+  token: string,
+  chatId: number,
+  photoUrl: string,
+  caption: string,
+  options: Record<string, unknown> = {},
+) {
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      photo: photoUrl,
+      caption,
+      parse_mode: "HTML",
+      ...options,
+    }),
+  })
+  const json = await res.json()
+  if (!json.ok) {
+    console.error("[v0] sendPhoto failed:", json.description)
+    // Fallback to plain text message if photo fails
+    return sendMessage(token, chatId, caption, options)
+  }
   return json
 }
 
@@ -315,7 +367,8 @@ export async function POST(req: Request) {
           return Response.json({ ok: true })
         }
 
-        const pending = await getPendingSponsors(config.token, allSponsors, from.id)
+        // onVerify=true — trust user for sponsors we cannot check programmatically
+        const pending = await getPendingSponsors(config.token, allSponsors, from.id, true)
 
         if (pending.length === 0) {
           // All joined — delete sponsor wall and send success
@@ -434,37 +487,42 @@ export async function POST(req: Request) {
 
         // Send each file as a separate message (most share links have 1 file)
         for (const file of result.list) {
-          const msgText = buildTeraboxMessage(file, teraUrl)
+          const caption = buildTeraboxMessage(file, teraUrl)
 
-          // Build inline keyboard
+          // Build inline keyboard ─────────────────────────────────────────────
           const buttons: { text: string; url: string }[][] = []
 
-          // Stream quality buttons (row 1)
+          // Row 1: Stream quality buttons (sorted: 360p, 480p, 720p, 1080p)
           const streamEntries = Object.entries(file.fast_stream_url ?? {})
+            .sort(([a], [b]) => parseInt(a) - parseInt(b))
           if (streamEntries.length > 0) {
-            const streamRow = streamEntries.map(([quality, url]) => ({
-              text: `▶️ Stream ${quality}`,
-              url,
-            }))
-            buttons.push(streamRow)
+            // Split into rows of max 3 buttons each
+            const streamBtns = streamEntries.map(([q, u]) => ({ text: `▶ Watch ${q}`, url: u }))
+            for (let i = 0; i < streamBtns.length; i += 3) {
+              buttons.push(streamBtns.slice(i, i + 3))
+            }
           }
 
-          // Download buttons (row 2)
+          // Row N: Download buttons
           const dlRow: { text: string; url: string }[] = []
-          if (file.normal_dlink) dlRow.push({ text: "⬇️ Download", url: file.normal_dlink })
+          if (file.normal_dlink) dlRow.push({ text: "⬇ Download", url: file.normal_dlink })
           if (file.zip_dlink && file.zip_dlink !== file.normal_dlink) {
-            dlRow.push({ text: "🗜 Download ZIP", url: file.zip_dlink })
+            dlRow.push({ text: "Download ZIP", url: file.zip_dlink })
           }
           if (dlRow.length > 0) buttons.push(dlRow)
 
-          // Mini-app button (row 3) — open app if configured
-          if (config.mini_app_url) {
-            buttons.push([{ text: "📱 Open App", url: config.mini_app_url }])
-          }
+          const replyMarkup = buttons.length > 0 ? { inline_keyboard: buttons } : undefined
 
-          await sendMessage(config.token, chatId, msgText, {
-            reply_markup: buttons.length > 0 ? { inline_keyboard: buttons } : undefined,
-          })
+          // Send photo with caption if thumbnail available, else plain text
+          if (file.thumbnail) {
+            await sendPhoto(config.token, chatId, file.thumbnail, caption, {
+              reply_markup: replyMarkup,
+            })
+          } else {
+            await sendMessage(config.token, chatId, caption, {
+              reply_markup: replyMarkup,
+            })
+          }
         }
 
         // If folder zip is available (multiple files)
