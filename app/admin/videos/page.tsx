@@ -154,7 +154,7 @@ function EllipsisPopup({ video, onEdit, onDelete, botUrl }: PopupProps) {
   ]
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative z-10">
       <button
         onClick={(e) => { e.stopPropagation(); setOpen(v => !v) }}
         className="p-1 hover:bg-accent rounded-sm transition-colors"
@@ -162,6 +162,7 @@ function EllipsisPopup({ video, onEdit, onDelete, botUrl }: PopupProps) {
         <MoreVertical className="w-4 h-4 text-muted-foreground" />
       </button>
 
+      {/* Fixed portal overlay for popup */}
       <AnimatePresence>
         {open && (
           <motion.div
@@ -169,7 +170,7 @@ function EllipsisPopup({ video, onEdit, onDelete, botUrl }: PopupProps) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: -4 }}
             transition={{ duration: 0.12 }}
-            className="absolute right-0 top-full mt-1 w-44 bg-card border border-border/60 rounded-sm shadow-xl z-50 py-1 overflow-hidden"
+            className="fixed right-0 top-full mt-1 w-44 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1 overflow-hidden"
             style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(168,85,247,0.08)" }}
           >
             {items.map((item, i) =>
@@ -707,12 +708,12 @@ export default function VideosPage() {
       {/* Table View */}
       {viewMode === "table" && (
         <motion.div
-          className="rounded-sm bg-card border border-border/50 overflow-hidden"
+          className="rounded-sm bg-card border border-border/50 overflow-visible"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.1 }}
         >
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto overflow-y-visible">
             <table className="w-full text-xs min-w-[600px]">
               <thead>
                 <tr className="border-b border-border/50 bg-muted/20">
