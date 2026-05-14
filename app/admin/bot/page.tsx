@@ -45,6 +45,7 @@ export default function BotSettingsPage() {
   const [copied, setCopied] = useState<string | null>(null)
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null)
   const [telegramUserCount, setTelegramUserCount] = useState(0)
+  const [webhookInfo, setWebhookInfo] = useState<Record<string, any> | null>(null)
   const supabase = createClient()
 
   const showToast = (type: "success" | "error", msg: string) => {
@@ -63,19 +64,32 @@ export default function BotSettingsPage() {
       .eq("user_id", user.id)
       .maybeSingle()
 
+    const correctWebhookPath = "/api/telegram/webhook"
     if (!error && data) {
-      // Auto-populate webhook URL if not set
-      if (!data.webhook_url && typeof window !== "undefined") {
-        const webhookUrl = `${window.location.origin}/api/telegram/webhook`
-        setSettings({ ...data, webhook_url: webhookUrl })
-      } else {
-        setSettings(data)
+      // Always enforce correct webhook path — fix any old wrong URLs
+      const needsFix = !data.webhook_url || !data.webhook_url.endsWith(correctWebhookPath)
+      const correctedUrl = typeof window !== "undefined"
+        ? `${window.location.origin}${correctWebhookPath}`
+        : data.webhook_url
+      setSettings({ ...data, webhook_url: correctedUrl })
+
+      // Silently fix wrong URL in DB
+      if (needsFix && data.id) {
+        supabase
+          .from("bot_settings")
+          .update({ webhook_url: correctedUrl })
+          .eq("id", data.id)
+          .then(({ error: e }) => {
+            if (e) console.error("[v0] Could not auto-fix webhook URL:", e.message)
+          })
       }
     } else {
-      // New user - set default webhook URL
+      // No saved settings yet — prefill correct webhook URL
       if (typeof window !== "undefined") {
-        const webhookUrl = `${window.location.origin}/api/telegram/webhook`
-        setSettings(s => ({ ...s, webhook_url: webhookUrl }))
+        setSettings(s => ({
+          ...s,
+          webhook_url: `${window.location.origin}${correctWebhookPath}`,
+        }))
       }
     }
     setLoading(false)
@@ -151,25 +165,56 @@ export default function BotSettingsPage() {
   }
 
   const handleSetWebhook = async () => {
-    if (!settings.bot_token.trim() || !settings.webhook_url.trim()) {
-      showToast("error", "Enter both bot token and webhook URL first.")
+    if (!settings.bot_token.trim()) {
+      showToast("error", "Enter bot token first.")
       return
     }
     setVerifying(true)
     try {
-      const url = `https://api.telegram.org/bot${settings.bot_token.trim()}/setWebhook`
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: settings.webhook_url.trim() }),
-      })
+      // Always force the correct webhook path regardless of what is saved
+      const correctWebhookUrl = `${window.location.origin}/api/telegram/webhook`
+
+      const res = await fetch(
+        `https://api.telegram.org/bot${settings.bot_token.trim()}/setWebhook`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: correctWebhookUrl,
+            allowed_updates: ["message", "callback_query", "inline_query"],
+            drop_pending_updates: true,
+          }),
+        },
+      )
       const json = await res.json()
+
       if (json.ok) {
-        showToast("success", "Webhook set successfully.")
+        // Update local state
+        setSettings(s => ({ ...s, webhook_url: correctWebhookUrl }))
+
+        // Persist correct URL to DB immediately
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user) {
+          if (settings.id) {
+            await supabase
+              .from("bot_settings")
+              .update({ webhook_url: correctWebhookUrl })
+              .eq("id", settings.id)
+          } else {
+            await supabase.from("bot_settings").upsert({
+              user_id: user.id,
+              bot_token: settings.bot_token,
+              webhook_url: correctWebhookUrl,
+            }, { onConflict: "user_id" })
+          }
+        }
+
+        showToast("success", `Webhook set: ${correctWebhookUrl}`)
       } else {
-        showToast("error", `Webhook error: ${json.description ?? "Unknown error"}`)
+        showToast("error", `Telegram error: ${json.description ?? "Unknown error"}`)
       }
-    } catch {
+    } catch (err) {
+      console.error("[v0] handleSetWebhook error:", err)
       showToast("error", "Network error setting webhook.")
     }
     setVerifying(false)
@@ -191,6 +236,34 @@ export default function BotSettingsPage() {
       }
     } catch {
       showToast("error", "Network error.")
+    }
+    setVerifying(false)
+  }
+
+  const handleCheckWebhook = async () => {
+    if (!settings.bot_token.trim()) {
+      showToast("error", "Enter bot token first.")
+      return
+    }
+    setVerifying(true)
+    try {
+      const res = await fetch(
+        `https://api.telegram.org/bot${settings.bot_token.trim()}/getWebhookInfo`,
+      )
+      const json = await res.json()
+      setWebhookInfo(json)
+      if (json.ok && json.result?.url) {
+        const isCorrect = json.result.url.endsWith("/api/telegram/webhook")
+        showToast(isCorrect ? "success" : "error",
+          isCorrect
+            ? "Webhook is correctly set."
+            : `Wrong URL on Telegram: ${json.result.url} — click Set Webhook to fix.`,
+        )
+      } else {
+        showToast("error", "No webhook registered on Telegram — click Set Webhook.")
+      }
+    } catch {
+      showToast("error", "Network error checking webhook.")
     }
     setVerifying(false)
   }
@@ -388,15 +461,51 @@ export default function BotSettingsPage() {
               {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
               Set Webhook
             </GlowButton>
+            <GlowButton variant="outline" className="justify-start" onClick={handleCheckWebhook} disabled={verifying}>
+              {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+              Check Webhook
+            </GlowButton>
             <GlowButton variant="outline" className="justify-start" onClick={() => copy(`https://t.me/${settings.bot_username}`, "link")}>
               <LinkIcon className="w-4 h-4" />
               {copied === "link" ? "Copied!" : "Copy Link"}
             </GlowButton>
-            <GlowButton variant="outline" className="justify-start" onClick={handleDeleteWebhook} disabled={verifying}>
-              <XCircle className="w-4 h-4" />
-              Remove Webhook
-            </GlowButton>
           </div>
+
+          {/* Webhook info panel */}
+          {webhookInfo && (
+            <div className="mt-2 p-2 bg-background border border-border/50 rounded-sm space-y-1">
+              <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Webhook Info (from Telegram)</p>
+              <div className="flex items-start gap-1.5">
+                {webhookInfo.ok && webhookInfo.result?.url ? (
+                  <CheckCircle className="w-3.5 h-3.5 text-green-400 mt-0.5 shrink-0" />
+                ) : (
+                  <XCircle className="w-3.5 h-3.5 text-red-400 mt-0.5 shrink-0" />
+                )}
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-[11px] text-foreground break-all">
+                    {webhookInfo.result?.url || "No webhook URL set on Telegram"}
+                  </p>
+                  {webhookInfo.result?.last_error_message && (
+                    <p className="text-[10px] text-red-400">
+                      Last error: {webhookInfo.result.last_error_message}
+                    </p>
+                  )}
+                  {webhookInfo.result?.pending_update_count > 0 && (
+                    <p className="text-[10px] text-yellow-400">
+                      Pending updates: {webhookInfo.result.pending_update_count}
+                    </p>
+                  )}
+                  {webhookInfo.result?.url && (
+                    <p className={`text-[10px] font-medium ${webhookInfo.result.url.endsWith("/api/telegram/webhook") ? "text-green-400" : "text-red-400"}`}>
+                      {webhookInfo.result.url.endsWith("/api/telegram/webhook")
+                        ? "Correct path registered"
+                        : "Wrong path — click Set Webhook to fix"}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </SettingsCard>
       </motion.div>
 
