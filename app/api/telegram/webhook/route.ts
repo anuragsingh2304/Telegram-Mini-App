@@ -67,7 +67,7 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
 } | null> {
   const { data: botData } = await supabase
     .from("bot_settings")
-    .select("bot_token")
+    .select("bot_token, mini_app_url")
     .not("bot_token", "is", null)
     .neq("bot_token", "")
     .order("created_at", { ascending: false })
@@ -77,14 +77,14 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
 
   const { data: appData } = await supabase
     .from("app_settings")
-    .select("welcome_message, mini_app_url")
+    .select("welcome_message")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
 
   return {
     token: botData.bot_token,
-    mini_app_url: appData?.mini_app_url || "",
+    mini_app_url: botData.mini_app_url || "",
     welcome: appData?.welcome_message || "Welcome! You have successfully started the bot.",
   }
 }
