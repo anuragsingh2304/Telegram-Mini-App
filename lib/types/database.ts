@@ -69,6 +69,10 @@ export interface Sponsor {
   created_at: string
   updated_at: string
   user_id: string
+  // Private channel fields
+  chat_id: number | null
+  auto_approve_requests: boolean
+  greeting_message: string | null
 }
 
 export interface AppSettings {

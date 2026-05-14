@@ -40,7 +40,10 @@ export default function SponsorPage() {
     type: "channel" as "channel" | "group",
     visibility: "public" as "public" | "private",
     is_required: true,
-    join_message: ""
+    join_message: "",
+    chat_id: "" as string,
+    auto_approve_requests: false,
+    greeting_message: "",
   })
 
   const supabase = createClient()
@@ -83,10 +86,25 @@ export default function SponsorPage() {
       const { data, error } = await supabase
         .from("sponsors")
         .insert({
-          ...newSponsor,
+          name: newSponsor.name.trim(),
+          url: newSponsor.url.trim(),
+          type: newSponsor.type,
+          visibility: newSponsor.visibility,
+          is_required: newSponsor.is_required,
+          join_message: newSponsor.join_message.trim() || null,
+          // Private-channel fields
+          chat_id: newSponsor.visibility === "private" && newSponsor.chat_id.trim()
+            ? parseInt(newSponsor.chat_id.trim(), 10)
+            : null,
+          auto_approve_requests: newSponsor.visibility === "private"
+            ? newSponsor.auto_approve_requests
+            : false,
+          greeting_message: newSponsor.visibility === "private" && newSponsor.auto_approve_requests && newSponsor.greeting_message.trim()
+            ? newSponsor.greeting_message.trim()
+            : null,
           is_active: true,
           members_count: 0,
-          user_id: user.id
+          user_id: user.id,
         })
         .select()
         .single()
@@ -100,7 +118,10 @@ export default function SponsorPage() {
         type: "channel",
         visibility: "public",
         is_required: true,
-        join_message: ""
+        join_message: "",
+        chat_id: "",
+        auto_approve_requests: false,
+        greeting_message: "",
       })
       setShowAddForm(false)
     } catch (error) {
@@ -327,6 +348,85 @@ export default function SponsorPage() {
                       />
                     </div>
 
+                    {/* Private channel fields — only shown when visibility = private */}
+                    <AnimatePresence initial={false}>
+                      {newSponsor.visibility === "private" && (
+                        <motion.div
+                          key="private-fields"
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          className="space-y-3 overflow-hidden"
+                        >
+                          {/* Divider */}
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 h-px bg-border/50" />
+                            <span className="text-[10px] text-muted-foreground flex items-center gap-1">
+                              <Lock className="w-3 h-3" /> Private Channel Settings
+                            </span>
+                            <div className="flex-1 h-px bg-border/50" />
+                          </div>
+
+                          {/* Chat ID */}
+                          <div>
+                            <label className="text-[10px] text-muted-foreground mb-1 block">
+                              Chat ID <span className="text-muted-foreground/50">(forward a message from the channel to @userinfobot to get it)</span>
+                            </label>
+                            <Input
+                              placeholder="-1001234567890"
+                              value={newSponsor.chat_id}
+                              onChange={(e) => setNewSponsor({ ...newSponsor, chat_id: e.target.value })}
+                              className="h-8 text-xs bg-background border-border/50 font-mono"
+                            />
+                          </div>
+
+                          {/* Auto-approve toggle */}
+                          <div className="flex items-center justify-between p-2 bg-background border border-border/50 rounded-sm">
+                            <div>
+                              <p className="text-xs font-medium text-foreground">Auto-Approve Join Requests</p>
+                              <p className="text-[10px] text-muted-foreground mt-0.5">
+                                Bot will instantly approve every join request for this channel/group
+                              </p>
+                            </div>
+                            <ToggleSwitch
+                              checked={newSponsor.auto_approve_requests}
+                              onCheckedChange={(v) => setNewSponsor({ ...newSponsor, auto_approve_requests: v })}
+                            />
+                          </div>
+
+                          {/* Greeting message — only when auto-approve is on */}
+                          <AnimatePresence initial={false}>
+                            {newSponsor.auto_approve_requests && (
+                              <motion.div
+                                key="greeting"
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                className="overflow-hidden"
+                              >
+                                <label className="text-[10px] text-muted-foreground mb-1 block">
+                                  Greeting Message
+                                  <span className="text-muted-foreground/50 ml-1">(sent to user in DM after approval)</span>
+                                </label>
+                                <textarea
+                                  placeholder={"Welcome {name}! You have been approved to join {chat}. Enjoy! "}
+                                  value={newSponsor.greeting_message}
+                                  onChange={(e) => setNewSponsor({ ...newSponsor, greeting_message: e.target.value })}
+                                  rows={3}
+                                  className="w-full p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50 leading-relaxed"
+                                />
+                                <p className="text-[10px] text-muted-foreground mt-1">
+                                  Use <code className="bg-muted px-1 rounded-sm text-[10px]">{"{name}"}</code>,{" "}
+                                  <code className="bg-muted px-1 rounded-sm text-[10px]">{"{first_name}"}</code>,{" "}
+                                  <code className="bg-muted px-1 rounded-sm text-[10px]">{"{chat}"}</code> as placeholders.
+                                </p>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
                     {/* Required Toggle */}
                     <div className="flex items-center justify-between p-2 bg-background border border-border/50 rounded-sm">
                       <div>
@@ -471,6 +571,36 @@ export default function SponsorPage() {
                           </p>
                         </div>
                       )}
+
+                      {/* Private channel badges */}
+                      {sponsor.visibility === "private" && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {sponsor.chat_id && (
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-muted rounded-sm text-muted-foreground">
+                              ID: {String(sponsor.chat_id)}
+                            </span>
+                          )}
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded-sm flex items-center gap-0.5 ${
+                            sponsor.auto_approve_requests
+                              ? "bg-green-500/10 text-green-500"
+                              : "bg-muted text-muted-foreground"
+                          }`}>
+                            <UserPlus className="w-3 h-3" />
+                            {sponsor.auto_approve_requests ? "Auto-Approve ON" : "Auto-Approve OFF"}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Greeting message preview */}
+                      {sponsor.visibility === "private" && sponsor.auto_approve_requests && sponsor.greeting_message && (
+                        <div className="mt-1.5 p-1.5 bg-primary/5 border border-primary/20 rounded-sm">
+                          <p className="text-[10px] text-muted-foreground leading-relaxed">
+                            <MessageSquare className="w-3 h-3 inline mr-1 text-primary" />
+                            <span className="text-primary font-medium">Greeting: </span>
+                            {sponsor.greeting_message}
+                          </p>
+                        </div>
+                      )}
                     </motion.div>
                   ))}
                 </div>
@@ -547,11 +677,19 @@ export default function SponsorPage() {
             transition={{ delay: 0.2 }}
           >
             <SettingsCard title="Tips">
-              <div className="space-y-2 text-[10px] text-muted-foreground">
+              <div className="space-y-2 text-[10px] text-muted-foreground leading-relaxed">
                 <p>- For private channels/groups, use invite links (t.me/+...)</p>
                 <p>- Required sponsors must be joined before accessing content</p>
                 <p>- Optional sponsors will be suggested but not enforced</p>
                 <p>- Use custom join messages to explain why users should join</p>
+                <div className="h-px bg-border/50 my-1" />
+                <p className="text-foreground font-medium">Private Channel Setup</p>
+                <p>1. Add the bot as an <span className="text-foreground">admin</span> of the channel/group</p>
+                <p>2. Enable <span className="text-foreground">join requests</span> in the channel settings</p>
+                <p>3. Enter the <span className="text-foreground">Chat ID</span> (forward a message to @userinfobot)</p>
+                <p>4. Turn on <span className="text-foreground">Auto-Approve</span> so the bot approves requests instantly</p>
+                <p>5. Set a <span className="text-foreground">Greeting Message</span> — sent as a DM after approval</p>
+                <p>- Placeholders: <code className="bg-muted px-1 rounded-sm">{"{name}"}</code> <code className="bg-muted px-1 rounded-sm">{"{first_name}"}</code> <code className="bg-muted px-1 rounded-sm">{"{chat}"}</code></p>
               </div>
             </SettingsCard>
           </motion.div>
