@@ -14,18 +14,23 @@ import {
   Palette,
   LogOut,
   X,
-  ChevronLeft
+  ChevronLeft,
+  Send,
+  UserPlus,
+  Settings
 } from "lucide-react"
-import { cn } from "@/lib/utils"
 
 const menuItems = [
   { icon: LayoutDashboard, label: "Dashboard", href: "/admin" },
   { icon: Video, label: "Videos", href: "/admin/videos" },
   { icon: Upload, label: "Upload", href: "/admin/upload" },
   { icon: Users, label: "Channels", href: "/admin/channels" },
+  { icon: Send, label: "Broadcast", href: "/admin/broadcast" },
+  { icon: UserPlus, label: "Sponsor", href: "/admin/sponsor" },
   { icon: Megaphone, label: "Ads Settings", href: "/admin/ads" },
   { icon: Bot, label: "Bot Settings", href: "/admin/bot" },
   { icon: BarChart3, label: "Analytics", href: "/admin/analytics" },
+  { icon: Settings, label: "Settings", href: "/admin/settings" },
   { icon: Palette, label: "Themes", href: "/admin/themes" },
 ]
 

@@ -1,0 +1,490 @@
+"use client"
+
+import { motion, AnimatePresence } from "framer-motion"
+import { useState } from "react"
+import { SettingsCard, SettingsRow } from "@/components/settings-card"
+import { GlowButton } from "@/components/glow-button"
+import { ToggleSwitch } from "@/components/toggle-switch"
+import {
+  Settings,
+  MessageSquare,
+  AlertTriangle,
+  Crown,
+  Clock,
+  Sparkles,
+  Save,
+  Eye,
+  Zap,
+  Gift,
+  Check,
+  Infinity,
+  Video,
+  Download,
+  Star,
+  Edit2,
+  Trophy
+} from "lucide-react"
+import { Input } from "@/components/ui/input"
+
+interface PremiumPlan {
+  id: string
+  duration: string
+  months: number
+  price: number
+  originalPrice?: number
+  features: string[]
+  isPopular?: boolean
+}
+
+const defaultPlans: PremiumPlan[] = [
+  {
+    id: "1month",
+    duration: "1 Month",
+    months: 1,
+    price: 100,
+    features: ["Unlimited videos", "No ads", "HD quality", "Priority support"]
+  },
+  {
+    id: "3months",
+    duration: "3 Months",
+    months: 3,
+    price: 249,
+    originalPrice: 300,
+    features: ["Unlimited videos", "No ads", "HD quality", "Priority support", "Early access"],
+    isPopular: true
+  },
+  {
+    id: "6months",
+    duration: "6 Months",
+    months: 6,
+    price: 499,
+    originalPrice: 600,
+    features: ["Unlimited videos", "No ads", "4K quality", "Priority support", "Early access", "Exclusive content"]
+  },
+  {
+    id: "12months",
+    duration: "12 Months",
+    months: 12,
+    price: 899,
+    originalPrice: 1200,
+    features: ["Unlimited videos", "No ads", "4K quality", "24/7 support", "Early access", "Exclusive content", "Special badge"]
+  }
+]
+
+export default function SettingsPage() {
+  const [welcomeMessage, setWelcomeMessage] = useState(
+    "Welcome to our Video Platform! Browse through our collection of amazing videos. Join our channel for updates!"
+  )
+  const [welcomeEnabled, setWelcomeEnabled] = useState(true)
+  const [welcomeImage, setWelcomeImage] = useState("")
+  
+  const [dailyLimit, setDailyLimit] = useState(10)
+  const [limitEnabled, setLimitEnabled] = useState(true)
+  const [limitMessage, setLimitMessage] = useState(
+    "You have reached your daily limit of {limit} videos. Upgrade to Premium for unlimited access or come back tomorrow!"
+  )
+  
+  const [plans, setPlans] = useState(defaultPlans)
+  const [editingPlan, setEditingPlan] = useState<string | null>(null)
+  const [premiumEnabled, setPremiumEnabled] = useState(true)
+
+  const updatePlanPrice = (id: string, price: number) => {
+    setPlans(plans.map(p => p.id === id ? { ...p, price } : p))
+  }
+
+  return (
+    <div className="p-2 space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        {/* Main Settings */}
+        <div className="lg:col-span-2 space-y-3">
+          {/* Welcome Message */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+          >
+            <SettingsCard
+              title="Welcome Message"
+              description="First message users see when they start the bot"
+              icon={<MessageSquare className="w-4 h-4 text-primary" />}
+            >
+              <SettingsRow
+                label="Enable Welcome Message"
+                description="Show welcome message to new users"
+              >
+                <ToggleSwitch
+                  checked={welcomeEnabled}
+                  onCheckedChange={setWelcomeEnabled}
+                />
+              </SettingsRow>
+
+              <AnimatePresence>
+                {welcomeEnabled && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <label className="text-[10px] text-muted-foreground mb-1 block">Message Text</label>
+                      <textarea
+                        value={welcomeMessage}
+                        onChange={(e) => setWelcomeMessage(e.target.value)}
+                        placeholder="Enter your welcome message..."
+                        className="w-full h-24 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">
+                        Variables: {"{name}"} - User name, {"{username}"} - Username
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] text-muted-foreground mb-1 block">Welcome Image URL (optional)</label>
+                      <Input
+                        placeholder="https://example.com/welcome.jpg"
+                        value={welcomeImage}
+                        onChange={(e) => setWelcomeImage(e.target.value)}
+                        className="h-8 text-xs bg-background border-border/50"
+                      />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </SettingsCard>
+          </motion.div>
+
+          {/* Daily Limit Settings */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.05 }}
+          >
+            <SettingsCard
+              title="Video Limit Settings"
+              description="Set daily video watch limits for free users"
+              icon={<AlertTriangle className="w-4 h-4 text-yellow-500" />}
+            >
+              <SettingsRow
+                label="Enable Daily Limit"
+                description="Limit videos for non-premium users"
+              >
+                <ToggleSwitch
+                  checked={limitEnabled}
+                  onCheckedChange={setLimitEnabled}
+                />
+              </SettingsRow>
+
+              <AnimatePresence>
+                {limitEnabled && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <label className="text-[10px] text-muted-foreground mb-1 block">Daily Video Limit</label>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          value={dailyLimit}
+                          onChange={(e) => setDailyLimit(parseInt(e.target.value) || 0)}
+                          className="h-8 text-xs bg-background border-border/50 w-20"
+                          min={1}
+                          max={100}
+                        />
+                        <span className="text-xs text-muted-foreground">videos per day</span>
+                      </div>
+                    </div>
+
+                    {/* Limit Slider */}
+                    <div className="space-y-2">
+                      <div className="flex justify-between text-[10px] text-muted-foreground">
+                        <span>1</span>
+                        <span>50</span>
+                        <span>100</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="1"
+                        max="100"
+                        value={dailyLimit}
+                        onChange={(e) => setDailyLimit(parseInt(e.target.value))}
+                        className="w-full h-2 bg-muted rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:rounded-full"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] text-muted-foreground mb-1 block">Limit Reached Message</label>
+                      <textarea
+                        value={limitMessage}
+                        onChange={(e) => setLimitMessage(e.target.value)}
+                        placeholder="Message to show when limit is reached..."
+                        className="w-full h-20 p-2 bg-background border border-border/50 rounded-sm text-xs text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary/50"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">
+                        Variables: {"{limit}"} - Daily limit, {"{remaining}"} - Videos left
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </SettingsCard>
+          </motion.div>
+
+          {/* Premium Plans */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.1 }}
+          >
+            <SettingsCard
+              title="Premium Plans"
+              description="Configure premium subscription plans"
+              icon={<Crown className="w-4 h-4 text-yellow-500" />}
+            >
+              <SettingsRow
+                label="Enable Premium Subscriptions"
+                description="Allow users to purchase premium plans"
+              >
+                <ToggleSwitch
+                  checked={premiumEnabled}
+                  onCheckedChange={setPremiumEnabled}
+                />
+              </SettingsRow>
+
+              <AnimatePresence>
+                {premiumEnabled && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="mt-3"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {plans.map((plan, index) => (
+                        <motion.div
+                          key={plan.id}
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ delay: index * 0.05 }}
+                          className={`relative p-3 bg-background border rounded-sm transition-all ${
+                            plan.isPopular
+                              ? "border-primary violet-glow-sm"
+                              : "border-border/50"
+                          }`}
+                        >
+                          {plan.isPopular && (
+                            <div className="absolute -top-2 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-primary text-primary-foreground text-[9px] font-medium rounded-sm">
+                              POPULAR
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between mb-2">
+                            <div className="flex items-center gap-1.5">
+                              <div className={`p-1 rounded-sm ${
+                                plan.isPopular ? "bg-primary/20" : "bg-muted"
+                              }`}>
+                                <Clock className={`w-3 h-3 ${
+                                  plan.isPopular ? "text-primary" : "text-muted-foreground"
+                                }`} />
+                              </div>
+                              <span className="text-xs font-medium text-foreground">{plan.duration}</span>
+                            </div>
+                            <button
+                              onClick={() => setEditingPlan(editingPlan === plan.id ? null : plan.id)}
+                              className="p-1 hover:bg-accent rounded-sm transition-colors"
+                            >
+                              <Edit2 className="w-3 h-3 text-muted-foreground" />
+                            </button>
+                          </div>
+
+                          <div className="flex items-baseline gap-1 mb-2">
+                            <span className="text-lg font-bold text-foreground">Rs. {plan.price}</span>
+                            {plan.originalPrice && (
+                              <span className="text-[10px] text-muted-foreground line-through">
+                                Rs. {plan.originalPrice}
+                              </span>
+                            )}
+                          </div>
+
+                          <AnimatePresence>
+                            {editingPlan === plan.id ? (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: "auto" }}
+                                exit={{ opacity: 0, height: 0 }}
+                                className="space-y-2"
+                              >
+                                <div>
+                                  <label className="text-[10px] text-muted-foreground">Price (Rs.)</label>
+                                  <Input
+                                    type="number"
+                                    value={plan.price}
+                                    onChange={(e) => updatePlanPrice(plan.id, parseInt(e.target.value) || 0)}
+                                    className="h-7 text-xs bg-card border-border/50"
+                                  />
+                                </div>
+                                <GlowButton size="sm" className="w-full" onClick={() => setEditingPlan(null)}>
+                                  <Check className="w-3 h-3" />
+                                  Save
+                                </GlowButton>
+                              </motion.div>
+                            ) : (
+                              <motion.div
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                className="space-y-1"
+                              >
+                                {plan.features.slice(0, 3).map((feature, i) => (
+                                  <div key={i} className="flex items-center gap-1">
+                                    <Check className="w-3 h-3 text-primary" />
+                                    <span className="text-[10px] text-muted-foreground">{feature}</span>
+                                  </div>
+                                ))}
+                                {plan.features.length > 3 && (
+                                  <span className="text-[10px] text-primary">
+                                    +{plan.features.length - 3} more
+                                  </span>
+                                )}
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+
+                          {plan.originalPrice && (
+                            <div className="mt-2 pt-2 border-t border-border/30">
+                              <span className="text-[10px] text-green-500">
+                                Save {Math.round((1 - plan.price / plan.originalPrice) * 100)}%
+                              </span>
+                            </div>
+                          )}
+                        </motion.div>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </SettingsCard>
+          </motion.div>
+
+          {/* Save Button */}
+          <motion.div
+            className="flex justify-end"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.15 }}
+          >
+            <GlowButton>
+              <Save className="w-4 h-4" />
+              Save All Settings
+            </GlowButton>
+          </motion.div>
+        </div>
+
+        {/* Right Sidebar - Previews */}
+        <div className="space-y-3">
+          {/* Welcome Preview */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.2 }}
+          >
+            <SettingsCard
+              title="Welcome Preview"
+              description="How the welcome message looks"
+              icon={<Eye className="w-4 h-4 text-primary" />}
+            >
+              <div className="p-3 bg-background border border-border/50 rounded-sm">
+                {welcomeImage && (
+                  <div className="aspect-video bg-muted rounded-sm mb-2 flex items-center justify-center">
+                    <span className="text-[10px] text-muted-foreground">Image Preview</span>
+                  </div>
+                )}
+                <p className="text-xs text-foreground whitespace-pre-wrap">
+                  {welcomeMessage.replace("{name}", "John").replace("{username}", "@johndoe")}
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-1">
+                  <button className="py-1.5 text-[10px] bg-primary/10 text-primary rounded-sm">
+                    Browse Videos
+                  </button>
+                  <button className="py-1.5 text-[10px] bg-muted text-muted-foreground rounded-sm">
+                    My Profile
+                  </button>
+                </div>
+              </div>
+            </SettingsCard>
+          </motion.div>
+
+          {/* Limit Preview */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.25 }}
+          >
+            <SettingsCard
+              title="Limit Message Preview"
+              description="Message when limit is reached"
+              icon={<AlertTriangle className="w-4 h-4 text-yellow-500" />}
+            >
+              <div className="p-3 bg-background border border-yellow-500/20 rounded-sm">
+                <div className="flex items-center gap-2 mb-2">
+                  <div className="p-1.5 bg-yellow-500/10 rounded-sm">
+                    <AlertTriangle className="w-4 h-4 text-yellow-500" />
+                  </div>
+                  <span className="text-xs font-medium text-foreground">Daily Limit Reached</span>
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  {limitMessage
+                    .replace("{limit}", dailyLimit.toString())
+                    .replace("{remaining}", "0")
+                  }
+                </p>
+                <button className="w-full mt-3 py-1.5 text-[10px] bg-primary text-primary-foreground rounded-sm flex items-center justify-center gap-1">
+                  <Crown className="w-3 h-3" />
+                  Upgrade to Premium
+                </button>
+              </div>
+            </SettingsCard>
+          </motion.div>
+
+          {/* Premium Features */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+          >
+            <SettingsCard
+              title="Premium Benefits"
+              description="What premium users get"
+            >
+              <div className="space-y-2">
+                {[
+                  { icon: Infinity, label: "Unlimited videos", desc: "No daily limits" },
+                  { icon: Zap, label: "Ad-free experience", desc: "No interruptions" },
+                  { icon: Video, label: "4K quality", desc: "Best resolution" },
+                  { icon: Download, label: "Downloads", desc: "Watch offline" },
+                  { icon: Star, label: "Exclusive content", desc: "Premium only" },
+                  { icon: Trophy, label: "Special badge", desc: "Stand out" },
+                ].map((item, index) => (
+                  <div
+                    key={index}
+                    className="flex items-center gap-2 p-1.5 bg-background border border-border/50 rounded-sm"
+                  >
+                    <div className="p-1 bg-primary/10 rounded-sm">
+                      <item.icon className="w-3 h-3 text-primary" />
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-[10px] font-medium text-foreground">{item.label}</p>
+                      <p className="text-[9px] text-muted-foreground">{item.desc}</p>
+                    </div>
+                    <Check className="w-3 h-3 text-green-500" />
+                  </div>
+                ))}
+              </div>
+            </SettingsCard>
+          </motion.div>
+        </div>
+      </div>
+    </div>
+  )
+}
