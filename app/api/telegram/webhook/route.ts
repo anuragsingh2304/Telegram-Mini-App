@@ -1,121 +1,183 @@
-import { createClient } from "@/lib/supabase/server"
-import { cookies } from "next/headers"
+import { createClient } from "@supabase/supabase-js"
+
+// ── types ────────────────────────────────────────────────────────────────────
+interface TelegramUser {
+  id: number
+  is_bot: boolean
+  first_name: string
+  last_name?: string
+  username?: string
+  language_code?: string
+  is_premium?: boolean
+}
+
+interface TelegramMessage {
+  message_id: number
+  from: TelegramUser
+  chat: { id: number; type: string }
+  date: number
+  text?: string
+}
 
 interface TelegramUpdate {
   update_id: number
-  message?: {
-    message_id: number
-    from: {
-      id: number
-      is_bot: boolean
-      first_name: string
-      last_name?: string
-      username?: string
-      language_code?: string
-    }
-    chat: {
-      id: number
-      type: string
-    }
-    date: number
-    text?: string
-  }
+  message?: TelegramMessage
   callback_query?: {
-    from: {
-      id: number
-      first_name: string
-      username?: string
-    }
-    data: string
+    id: string
+    from: TelegramUser
+    message?: TelegramMessage
+    data?: string
   }
 }
 
+// ── service-role Supabase client (no auth session needed) ────────────────────
+function getSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!url || !key) throw new Error("Supabase env vars missing")
+  return createClient(url, key, { auth: { persistSession: false } })
+}
+
+// ── fetch bot token from bot_settings table ──────────────────────────────────
+async function getBotToken(supabase: ReturnType<typeof createClient>): Promise<string | null> {
+  const { data } = await supabase
+    .from("bot_settings")
+    .select("bot_token")
+    .not("bot_token", "is", null)
+    .neq("bot_token", "")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  return data?.bot_token ?? null
+}
+
+// ── send a message via Telegram Bot API ─────────────────────────────────────
+async function sendMessage(
+  token: string,
+  chatId: number,
+  text: string,
+  options: Record<string, unknown> = {},
+) {
+  const url = `https://api.telegram.org/bot${token}/sendMessage`
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", ...options }),
+  })
+  const json = await res.json()
+  if (!json.ok) {
+    console.error("[v0] sendMessage failed:", json.description)
+  }
+  return json
+}
+
+// ── upsert telegram user record ──────────────────────────────────────────────
+async function upsertUser(
+  supabase: ReturnType<typeof createClient>,
+  from: TelegramUser,
+) {
+  const now = new Date().toISOString()
+  const { error } = await supabase
+    .from("telegram_users")
+    .upsert(
+      {
+        telegram_id: from.id,
+        username: from.username ?? null,
+        first_name: from.first_name,
+        last_name: from.last_name ?? null,
+        is_bot: from.is_bot ?? false,
+        is_premium: from.is_premium ?? false,
+        language_code: from.language_code ?? null,
+        last_interaction: now,
+      },
+      { onConflict: "telegram_id" },
+    )
+  if (error) {
+    console.error("[v0] upsertUser error:", error.message, error.details)
+  }
+  return error
+}
+
+// ── check if user is new ─────────────────────────────────────────────────────
+async function isNewUser(
+  supabase: ReturnType<typeof createClient>,
+  telegramId: number,
+): Promise<boolean> {
+  const { data } = await supabase
+    .from("telegram_users")
+    .select("id")
+    .eq("telegram_id", telegramId)
+    .maybeSingle()
+  return !data
+}
+
+// ── main webhook handler ─────────────────────────────────────────────────────
 export async function POST(req: Request) {
   try {
     const body: TelegramUpdate = await req.json()
+    console.log("[v0] Webhook update received:", JSON.stringify(body).slice(0, 200))
 
-    if (!body.message && !body.callback_query) {
+    const message = body.message ?? body.callback_query?.message
+    if (!message?.from) {
       return Response.json({ ok: true })
     }
 
-    const supabase = createClient()
+    const supabase = getSupabase()
+    const from     = message.from
+    const chatId   = message.chat.id
+    const text     = message.text ?? ""
 
-    // Handle /start command
-    if (body.message?.text === "/start") {
-      const user = body.message.from
-      const { data: existing } = await supabase
-        .from("telegram_users")
-        .select("id")
-        .eq("telegram_id", user.id)
-        .single()
+    // Always upsert user on every interaction
+    const newUser  = await isNewUser(supabase, from.id)
+    const upsertErr = await upsertUser(supabase, from)
 
-      if (!existing) {
-        // New user - insert into database
-        const { error } = await supabase.from("telegram_users").insert([
-          {
-            telegram_id: user.id,
-            username: user.username || null,
-            first_name: user.first_name,
-            last_name: user.last_name || null,
-            is_bot: user.is_bot,
-            language_code: user.language_code || null,
-            is_premium: false,
-          },
-        ])
-
-        if (error) {
-          console.error("[v0] Error storing telegram user:", error)
-          return Response.json({ ok: false, error: error.message })
-        }
-
-        console.log(
-          `[v0] New Telegram user stored: ${user.first_name} (${user.id})`
-        )
-      } else {
-        // Existing user - update last interaction
-        await supabase
-          .from("telegram_users")
-          .update({ last_interaction: new Date().toISOString() })
-          .eq("telegram_id", user.id)
-      }
+    if (upsertErr) {
+      // Still respond to Telegram even if DB write fails
+      console.error("[v0] DB write failed but continuing")
     }
 
-    // Handle regular messages
-    if (body.message?.text && body.message?.text !== "/start") {
-      const user = body.message.from
-      
-      // Update user if exists, insert if not
-      const { data: existing } = await supabase
-        .from("telegram_users")
-        .select("id")
-        .eq("telegram_id", user.id)
-        .single()
-
-      if (!existing) {
-        await supabase.from("telegram_users").insert([
-          {
-            telegram_id: user.id,
-            username: user.username || null,
-            first_name: user.first_name,
-            last_name: user.last_name || null,
-            is_bot: user.is_bot,
-            language_code: user.language_code || null,
-          },
-        ])
-      } else {
-        await supabase
-          .from("telegram_users")
-          .update({ last_interaction: new Date().toISOString() })
-          .eq("telegram_id", user.id)
-      }
+    // Fetch bot token to send replies
+    const token = await getBotToken(supabase)
+    if (!token) {
+      console.error("[v0] No bot token found in bot_settings")
+      return Response.json({ ok: true })
     }
+
+    // Handle /start
+    if (text === "/start" || text.startsWith("/start ")) {
+      const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
+      const greeting = newUser
+        ? `👋 Welcome, <b>${name}</b>!\n\nYou have successfully started the bot. You are now registered and will receive updates.`
+        : `👋 Welcome back, <b>${name}</b>!\n\nGood to see you again.`
+
+      await sendMessage(token, chatId, greeting)
+      console.log(`[v0] /start handled for ${name} (${from.id}), newUser=${newUser}`)
+      return Response.json({ ok: true })
+    }
+
+    // Handle /help
+    if (text === "/help") {
+      await sendMessage(token, chatId,
+        "ℹ️ <b>Available Commands</b>\n\n" +
+        "/start — Start the bot\n" +
+        "/help — Show this help message",
+      )
+      return Response.json({ ok: true })
+    }
+
+    // Default reply for any other message
+    await sendMessage(token, chatId,
+      "✅ Message received! Use /help for available commands.",
+    )
 
     return Response.json({ ok: true })
-  } catch (error) {
-    console.error("[v0] Telegram webhook error:", error)
-    return Response.json(
-      { ok: false, error: "Internal server error" },
-      { status: 500 }
-    )
+  } catch (err) {
+    console.error("[v0] Telegram webhook error:", err)
+    // Always return 200 to Telegram so it doesn't retry
+    return Response.json({ ok: true })
   }
 }
+
+// Telegram requires the webhook endpoint to return 200 quickly
+export const runtime = "nodejs"
+export const maxDuration = 10
