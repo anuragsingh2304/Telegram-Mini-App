@@ -1,126 +1,73 @@
 "use client"
 
-import { useState } from "react"
-import { Play, Tv2, Shield, Zap } from "lucide-react"
-import type { MonetagConfig } from "@/hooks/use-ads"
+// AdGate — shown IMMEDIATELY on page open, before SDK is ready.
+// User sees the consent UI right away. "Watch Ad" button activates
+// once the SDK has loaded (sdkReady=true). Tapping it fires the ad
+// with a proper user gesture and then resolves the content gate.
+
+import { Tv2, ShieldCheck, Zap } from "lucide-react"
 
 interface AdGateProps {
-  cfg: MonetagConfig
   sdkReady: boolean
   pageType: "watch" | "download"
   onAdDone: () => Promise<void>
 }
 
-export function AdGate({ cfg, sdkReady, pageType, onAdDone }: AdGateProps) {
-  const [watching, setWatching] = useState(false)
-  const [label,    setLabel]    = useState("")
-
-  const isVideo    = pageType === "watch"
-  const actionWord = isVideo ? "video" : "file"
-
-  async function handleWatchAd() {
-    if (watching || !sdkReady) return
-    setWatching(true)
-    setLabel("Loading ad...")
-    try {
-      await onAdDone()
-    } catch {
-      // onAdDone already handles errors internally
-    }
-  }
-
-  function handleSkip() {
-    // Unlock content immediately — skip option always available
-    onAdDone()
-  }
+export function AdGate({ sdkReady, pageType, onAdDone }: AdGateProps) {
+  const isWatch = pageType === "watch"
 
   return (
     <div className="fixed inset-0 z-50 bg-[#0d0d1a] flex flex-col items-center justify-center px-6">
 
       {/* Icon */}
-      <div className="w-20 h-20 rounded-2xl bg-violet-600/15 border border-violet-500/25 flex items-center justify-center mb-7 shadow-lg shadow-violet-900/20">
-        <Tv2 className="w-9 h-9 text-violet-400" />
+      <div className="w-16 h-16 rounded-2xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center mb-5">
+        <Tv2 className="w-7 h-7 text-violet-400" />
       </div>
 
       {/* Heading */}
-      <h1 className="text-white text-xl font-bold text-center leading-tight mb-2">
-        Support Us With One Ad
+      <h1 className="text-white text-lg font-bold text-center text-balance leading-snug mb-2">
+        Support Us With One Short Ad
       </h1>
-      <p className="text-white/45 text-sm text-center leading-relaxed max-w-[280px] mb-8">
-        {isVideo
-          ? "Watch one short ad to unlock your video. This is how we keep the service free for everyone."
-          : "Watch one short ad to unlock your download. This helps us keep the service free."}
+      <p className="text-white/40 text-xs text-center text-balance leading-relaxed mb-7 max-w-xs">
+        {isWatch
+          ? "This video is free. Watch one quick ad to help us keep the service running — it takes less than 15 seconds."
+          : "Your download is ready. Watch one quick ad to support us — it takes less than 15 seconds."}
       </p>
 
       {/* Feature pills */}
-      <div className="flex flex-col gap-2.5 w-full max-w-[280px] mb-9">
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/4 border border-white/6">
+      <div className="flex flex-col gap-2 w-full max-w-xs mb-8">
+        <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
           <Zap className="w-4 h-4 text-violet-400 flex-shrink-0" />
-          <span className="text-white/70 text-xs">Only 1 ad per {actionWord}</span>
+          <span className="text-white/70 text-xs">Only one ad per {isWatch ? "video" : "download"}</span>
         </div>
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/4 border border-white/6">
-          <Shield className="w-4 h-4 text-violet-400 flex-shrink-0" />
-          <span className="text-white/70 text-xs">Your support keeps this service free</span>
+        <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+          <ShieldCheck className="w-4 h-4 text-violet-400 flex-shrink-0" />
+          <span className="text-white/70 text-xs">No subscriptions, completely free</span>
         </div>
-        <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-white/4 border border-white/6">
-          <Play className="w-4 h-4 text-violet-400 flex-shrink-0 fill-violet-400" />
-          <span className="text-white/70 text-xs">
-            {isVideo ? "Video" : "Download"} unlocks immediately after
-          </span>
+        <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+          <Tv2 className="w-4 h-4 text-violet-400 flex-shrink-0" />
+          <span className="text-white/70 text-xs">Ad earnings keep this bot alive</span>
         </div>
       </div>
 
-      {/* Watch Ad button */}
+      {/* CTA button */}
       <button
-        onClick={handleWatchAd}
-        disabled={watching || !sdkReady}
-        className={`
-          w-full max-w-[280px] flex items-center justify-center gap-2.5
-          py-4 rounded-2xl text-white text-base font-bold
-          transition-all shadow-lg shadow-violet-900/40
-          ${watching || !sdkReady
-            ? "bg-violet-700/50 cursor-not-allowed"
-            : "bg-violet-600 active:bg-violet-700 active:scale-[0.98]"}
-        `}
+        disabled={!sdkReady}
+        onClick={onAdDone}
+        className={[
+          "w-full max-w-xs h-12 rounded-xl font-semibold text-sm transition-all",
+          sdkReady
+            ? "bg-violet-600 active:bg-violet-700 text-white shadow-lg shadow-violet-900/40"
+            : "bg-white/5 text-white/30 border border-white/10 cursor-not-allowed",
+        ].join(" ")}
       >
-        {watching ? (
-          <>
-            {/* Spinner */}
-            <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-            </svg>
-            {label || "Loading..."}
-          </>
-        ) : !sdkReady ? (
-          <>
-            <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
-            </svg>
-            Preparing Ad...
-          </>
-        ) : (
-          <>
-            <Play className="w-4 h-4 fill-white" />
-            Watch Ad &amp; Continue
-          </>
-        )}
+        {sdkReady ? "Watch Ad & Continue" : "Preparing Ad\u2026"}
       </button>
 
-      {/* Skip link — always available, smaller, less prominent */}
-      <button
-        onClick={handleSkip}
-        disabled={watching}
-        className="mt-4 text-xs text-white/20 hover:text-white/40 transition-colors py-2 px-4 disabled:opacity-0"
-      >
-        Skip
-      </button>
-
-      {/* Zone ID watermark for debugging — only shown in dev */}
-      {process.env.NODE_ENV === "development" && (
-        <p className="absolute bottom-4 text-[9px] text-white/10 font-mono">zone: {cfg.zone_id}</p>
-      )}
+      {/* Subtle note */}
+      <p className="mt-4 text-[10px] text-white/20 text-center">
+        Ad loads immediately after you tap
+      </p>
     </div>
   )
 }

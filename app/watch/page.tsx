@@ -135,7 +135,7 @@ export default function WatchPage() {
   const [error,   setError]   = useState<string | null>(null)
   const [activeQ, setActiveQ] = useState("")
 
-  const { adReady, sdkReady, cfg, fireAd } = useAds()
+  const { showGate, sdkReady, adReady, fireAd } = useAds()
 
   function loadSession(sessionId: string) {
     if (!/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
@@ -193,17 +193,10 @@ export default function WatchPage() {
   if (loading) return <WatchSkeleton />
   if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
 
-  // Show AdGate consent popup before revealing the player
-  // cfg is only set when ads are enabled and SDK is available
-  if (!adReady && cfg) {
-    return (
-      <AdGate
-        cfg={cfg}
-        sdkReady={sdkReady}
-        pageType="watch"
-        onAdDone={fireAd}
-      />
-    )
+  // showGate=true as soon as API confirms ads are enabled — shows instantly
+  // sdkReady flips true once SDK has loaded in background — enables the button
+  if (showGate && !adReady) {
+    return <AdGate sdkReady={sdkReady} pageType="watch" onAdDone={fireAd} />
   }
 
   const hasStream = !!session.stream_url

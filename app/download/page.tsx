@@ -203,7 +203,7 @@ export default function DownloadPage() {
   const [showPopup,  setShowPopup]  = useState(false)
   const [downloaded, setDownloaded] = useState<Record<string, boolean>>({})
 
-  const { adReady, sdkReady, cfg, fireAd } = useAds()
+  const { showGate, sdkReady, adReady, fireAd } = useAds()
 
   useEffect(() => {
     const tryInit = () => {
@@ -253,16 +253,9 @@ export default function DownloadPage() {
   if (loading) return <DownloadSkeleton />
   if (error || !session) return <DownloadError message={error ?? "Download unavailable."} />
 
-  // Show AdGate consent popup before revealing download content
-  if (!adReady && cfg) {
-    return (
-      <AdGate
-        cfg={cfg}
-        sdkReady={sdkReady}
-        pageType="download"
-        onAdDone={fireAd}
-      />
-    )
+  // showGate=true the moment API confirms ads are on — popup shows instantly
+  if (showGate && !adReady) {
+    return <AdGate sdkReady={sdkReady} pageType="download" onAdDone={fireAd} />
   }
 
   return (
