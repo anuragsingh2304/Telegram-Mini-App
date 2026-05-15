@@ -29,7 +29,12 @@ function resolveSessionId(): string | null {
   const fromSearch = p.get("startapp") ?? p.get("id")
   if (fromSearch) return fromSearch
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-  return hash.get("startapp") ?? hash.get("id") ?? null
+  return (
+    hash.get("startapp") ??
+    hash.get("id") ??
+    hash.get("tgWebAppStartParam") ??
+    null
+  )
 }
 
 function DownloadSkeleton() {
@@ -73,25 +78,36 @@ export default function DownloadPage() {
   const [triggered, setTriggered] = useState(false)
 
   useEffect(() => {
-    // Init Telegram Mini App
-    const tg = window.Telegram?.WebApp
-    if (tg) { tg.ready(); tg.expand() }
+    const tryInit = () => {
+      const tg = window.Telegram?.WebApp
+      if (tg) { tg.ready(); tg.expand() }
+    }
+    tryInit()
 
-    const id = resolveSessionId()
-    if (!id || !/^[A-Za-z0-9_-]{6,16}$/.test(id)) {
-      setError("No valid download ID. Send a Terabox link to the bot and tap Download.")
-      setLoading(false)
-      return
+    function attemptLoad() {
+      const id = resolveSessionId()
+      if (!id || !/^[A-Za-z0-9_-]{6,16}$/.test(id)) return false
+      fetch("/api/download?id=" + encodeURIComponent(id))
+        .then(async (res) => {
+          const json = await res.json()
+          if (!res.ok || json.error) throw new Error(json.error ?? "Download unavailable or link expired.")
+          setSession(json as DownloadSession)
+        })
+        .catch((err: Error) => setError(err.message))
+        .finally(() => setLoading(false))
+      return true
     }
 
-    fetch("/api/download?id=" + encodeURIComponent(id))
-      .then(async (res) => {
-        const json = await res.json()
-        if (!res.ok || json.error) throw new Error(json.error ?? "Download unavailable or link expired.")
-        setSession(json as DownloadSession)
-      })
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setLoading(false))
+    if (!attemptLoad()) {
+      const timer = setTimeout(() => {
+        tryInit()
+        if (!attemptLoad()) {
+          setError("No download ID found. Please tap Download from the bot message.")
+          setLoading(false)
+        }
+      }, 400)
+      return () => clearTimeout(timer)
+    }
   }, [])
 
   function startDownload() {

@@ -65,13 +65,23 @@ function injectMonetag(key: string) {
 }
 
 function resolveSessionId(): string | null {
+  // Source 1: Telegram WebApp SDK (most reliable in Telegram WebView)
   const tg = window.Telegram?.WebApp
   if (tg?.initDataUnsafe?.start_param) return tg.initDataUnsafe.start_param
+
+  // Source 2: URL search params — ?startapp= or ?id=
   const p = new URLSearchParams(window.location.search)
   const fromSearch = p.get("startapp") ?? p.get("id")
   if (fromSearch) return fromSearch
+
+  // Source 3: URL hash — #startapp= or #tgWebAppStartParam=
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-  return hash.get("startapp") ?? hash.get("id") ?? null
+  return (
+    hash.get("startapp") ??
+    hash.get("id") ??
+    hash.get("tgWebAppStartParam") ??
+    null
+  )
 }
 
 function WatchSkeleton() {
@@ -170,20 +180,41 @@ export default function WatchPage() {
   }
 
   useEffect(() => {
-    const tg = window.Telegram?.WebApp
-    if (tg) { tg.ready(); tg.expand() }
+    // ── 1. Expand the WebView immediately ─────────────────────────────────────
+    // SDK may already be loaded (onLoad fired) or will fire shortly.
+    const tryInit = () => {
+      const tg = window.Telegram?.WebApp
+      if (tg) { tg.ready(); tg.expand() }
+    }
+    tryInit()
 
+    // ── 2. Inject Monetag ─────────────────────────────────────────────────────
     if (MONETAG_SITE_KEY && MONETAG_SITE_KEY !== "YOUR_MONETAG_SITE_KEY") {
       injectMonetag(MONETAG_SITE_KEY)
     }
 
-    const id = resolveSessionId()
-    if (!id) {
-      setError("No video ID found. Send a Terabox link to the bot and tap Watch.")
-      setLoading(false)
-      return
+    // ── 3. Resolve session ID — try immediately, then retry after 400ms ───────
+    // The 400ms retry handles the race where the Telegram SDK loads slightly
+    // after React mounts and start_param isn't available on first read.
+    function attemptLoad() {
+      const id = resolveSessionId()
+      if (id) {
+        loadSession(id)
+        return true
+      }
+      return false
     }
-    loadSession(id)
+
+    if (!attemptLoad()) {
+      const timer = setTimeout(() => {
+        tryInit()   // re-call ready/expand in case SDK loaded in the gap
+        if (!attemptLoad()) {
+          setError("No video ID found. Please tap Watch from the bot message.")
+          setLoading(false)
+        }
+      }, 400)
+      return () => clearTimeout(timer)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

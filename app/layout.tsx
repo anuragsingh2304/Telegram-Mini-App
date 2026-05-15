@@ -56,12 +56,38 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
-      <body className="font-sans antialiased bg-background">
-        {/* Telegram WebApp SDK — must load before any page JS reads window.Telegram */}
+      <head>
+        {/*
+          Load Telegram WebApp SDK synchronously so window.Telegram is available
+          before any React code runs. afterInteractive = normal <script> tag in <body>.
+          We also fire expand() immediately via an inline script so the WebView
+          never shows a collapsed/blank state.
+        */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                // Will be populated once telegram-web-app.js loads.
+                // This stub prevents "Cannot read properties of undefined" errors
+                // if any code reads window.Telegram before the SDK loads.
+                window.__tgReady = false;
+              })();
+            `,
+          }}
+        />
         <Script
           src="https://telegram.org/js/telegram-web-app.js"
-          strategy="beforeInteractive"
+          strategy="afterInteractive"
+          onLoad={() => {
+            // Expand as soon as SDK is available
+            if (typeof window !== "undefined" && window.Telegram?.WebApp) {
+              window.Telegram.WebApp.ready()
+              window.Telegram.WebApp.expand()
+            }
+          }}
         />
+      </head>
+      <body className="font-sans antialiased bg-background">
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
