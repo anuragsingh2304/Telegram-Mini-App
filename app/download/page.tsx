@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Download, AlertCircle, CheckCircle2, FileVideo, Clock, HardDrive, Play, X, ChevronDown } from "lucide-react"
 import { useAds } from "@/hooks/use-ads"
+import { AdGate } from "@/components/ad-gate"
 
 interface DownloadSession {
   id: string
@@ -202,8 +203,7 @@ export default function DownloadPage() {
   const [showPopup,  setShowPopup]  = useState(false)
   const [downloaded, setDownloaded] = useState<Record<string, boolean>>({})
 
-  // adReady = true once ad has been shown AND dismissed (or skipped if ads off)
-  const { adReady } = useAds()
+  const { adReady, sdkReady, cfg, fireAd } = useAds()
 
   useEffect(() => {
     const tryInit = () => {
@@ -249,9 +249,21 @@ export default function DownloadPage() {
   const hasStream    = !!session?.stream_url
   const anyDownload  = session?.download_url || hasQualities
 
-  // Show skeleton until BOTH the session is loaded AND the ad has been dismissed
-  if (loading || !adReady) return <DownloadSkeleton />
-  if (error || !session)   return <DownloadError message={error ?? "Download unavailable."} />
+  // Show skeleton while session is loading
+  if (loading) return <DownloadSkeleton />
+  if (error || !session) return <DownloadError message={error ?? "Download unavailable."} />
+
+  // Show AdGate consent popup before revealing download content
+  if (!adReady && cfg) {
+    return (
+      <AdGate
+        cfg={cfg}
+        sdkReady={sdkReady}
+        pageType="download"
+        onAdDone={fireAd}
+      />
+    )
+  }
 
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col overflow-x-hidden">

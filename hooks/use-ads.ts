@@ -1,18 +1,22 @@
 "use client"
 
-// Shared Monetag ad hook for Telegram Mini App pages.
+// Monetag Telegram Mini App ad hook.
 //
-// HOW MONETAG WORKS IN TELEGRAM MINI APPS (per official docs):
-// 1. Add <script src="//libtl.com/sdk.js" data-zone="ID" data-sdk="show_ID"> to <head>
-// 2. Call show_ID() — returns a Promise that RESOLVES when the ad is dismissed
-//    (user closes it after 15s, or clicks CTA). This is the gate before content.
-// 3. show_ID("pop") — Rewarded Popup, also returns a Promise
-// 4. Never fire multiple formats at once — one ad per page open
+// HOW IT WORKS:
+// Monetag's rewarded formats require a USER GESTURE to trigger — calling show_ZONE()
+// programmatically without a tap does nothing in Telegram WebView (browser security policy).
 //
-// This hook returns a Promise<void> so pages can AWAIT it before showing content.
-// Ad must complete (or fail/timeout) before the video player / download UI appears.
-
-import { useEffect, useRef, useState } from "react"
+// CORRECT FLOW (per Monetag docs):
+// 1. Show our own consent popup (not the ad itself) with "Watch Ad" button
+// 2. User taps "Watch Ad" → NOW we have a user gesture
+// 3. show_ZONE() fires immediately inside the tap handler → Monetag ad plays
+// 4. Promise resolves when user dismisses ad → content unlocks
+//
+// This hook returns:
+//   { adReady, AdGate }
+//   - adReady: boolean — true once ad done or ads disabled
+//   - AdGate: component — renders the consent popup, nothing when ads off
+import { useCallback, useEffect, useRef, useState } from "react"
 
 export interface MonetagConfig {
   zone_id: string
@@ -22,28 +26,26 @@ export interface MonetagConfig {
   in_app_interstitial: boolean
 }
 
-// ── SDK injection ─────────────────────────────────────────────────────────────
-// Injects the Monetag SDK <script> exactly once and resolves when loaded.
+// Inject SDK once per zone
 function injectSdk(zoneId: string): Promise<void> {
   return new Promise((resolve) => {
     const tagId = `monetag-sdk-${zoneId}`
     if (document.getElementById(tagId)) { resolve(); return }
-
     const s = document.createElement("script")
     s.id = tagId
     s.src = "//libtl.com/sdk.js"
     s.setAttribute("data-zone", zoneId)
     s.setAttribute("data-sdk", `show_${zoneId}`)
     s.onload  = () => resolve()
-    s.onerror = () => resolve() // never block the page on ad failure
+    s.onerror = () => resolve()
     document.head.appendChild(s)
   })
 }
 
-// Poll until window.show_ZONE is a function (SDK registers it async post-load)
-function waitForFn(zoneId: string, ms = 6000): Promise<boolean> {
+// Poll until show_ZONE exists (up to 6s)
+function waitForFn(zoneId: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const end = Date.now() + ms
+    const end = Date.now() + 6000
     ;(function poll() {
       if (typeof (window as Record<string, unknown>)[`show_${zoneId}`] === "function") {
         resolve(true); return
@@ -54,82 +56,76 @@ function waitForFn(zoneId: string, ms = 6000): Promise<boolean> {
   })
 }
 
-// Fire ONE ad format and return a Promise that resolves when the ad is dismissed.
-// Priority: rewarded_interstitial > rewarded_popup > in_app_interstitial
-function fireOneAd(cfg: MonetagConfig): Promise<void> {
-  const show = (window as Record<string, unknown>)[`show_${cfg.zone_id}`] as
-    ((arg?: unknown) => Promise<void>) | undefined
-
-  if (typeof show !== "function") return Promise.resolve()
-
-  // Rewarded Interstitial — PRIMARY for Telegram Mini Apps
-  if (cfg.rewarded_interstitial) {
-    return show().catch(() => {})
-  }
-
-  // Rewarded Popup — secondary
-  if (cfg.rewarded_popup) {
-    return show("pop").catch(() => {})
-  }
-
-  // In-App Interstitial — does NOT return a Promise; fires in background
-  if (cfg.in_app_interstitial) {
-    try {
-      show({
-        type: "inApp",
-        inAppSettings: { frequency: 1, capping: 0.1, interval: 30, timeout: 3, everyPage: false },
-      })
-    } catch {}
-  }
-
-  return Promise.resolve()
-}
-
-// ── Public hook ───────────────────────────────────────────────────────────────
-// Returns { adReady: boolean }
-// adReady starts false → becomes true once the ad has been shown AND dismissed
-// (or if ads are disabled / failed). Pages must wait for adReady before rendering content.
-export function useAds(): { adReady: boolean } {
-  const [adReady, setAdReady] = useState(false)
-  const ran = useRef(false)
+export function useAds(): {
+  adReady: boolean
+  sdkReady: boolean
+  cfg: MonetagConfig | null
+  fireAd: () => Promise<void>
+} {
+  const [adReady,  setAdReady]  = useState(false)
+  const [sdkReady, setSdkReady] = useState(false)
+  const [cfg,      setCfg]      = useState<MonetagConfig | null>(null)
+  const prepared = useRef(false)
 
   useEffect(() => {
-    if (ran.current) return
-    ran.current = true
+    if (prepared.current) return
+    prepared.current = true
 
-    async function run() {
+    async function prepare() {
       try {
         const res = await fetch("/api/ads/settings", { cache: "no-store" })
         if (!res.ok) { setAdReady(true); return }
 
         const json = await res.json()
-        const cfg: MonetagConfig | null = json.monetag
+        const monetag: MonetagConfig | null = json.monetag
 
-        // Ads off or no zone ID — show content immediately
-        if (!cfg || !cfg.zone_id) { setAdReady(true); return }
-        if (!cfg.rewarded_interstitial && !cfg.rewarded_popup && !cfg.in_app_interstitial) {
+        // No zone or all formats off — skip ad gate
+        if (!monetag?.zone_id) { setAdReady(true); return }
+        if (!monetag.rewarded_interstitial && !monetag.rewarded_popup && !monetag.in_app_interstitial) {
           setAdReady(true); return
         }
 
-        // Inject SDK and wait for it to load
-        await injectSdk(cfg.zone_id)
-
-        // Wait for show_ZONE to become available
-        const ready = await waitForFn(cfg.zone_id, 6000)
-
+        // Preload the SDK in the background so it's ready when user taps
+        await injectSdk(monetag.zone_id)
+        const ready = await waitForFn(monetag.zone_id)
         if (!ready) { setAdReady(true); return }
 
-        // Fire the ad and AWAIT its Promise — content only shows after ad dismissal
-        await fireOneAd(cfg)
+        setCfg(monetag)
+        setSdkReady(true)
+        // Do NOT set adReady=true here — wait for user to tap "Watch Ad"
       } catch {
-        // Never block content on any ad error
-      } finally {
         setAdReady(true)
       }
     }
 
-    run()
+    prepare()
   }, [])
 
-  return { adReady }
+  // Called directly inside a button onClick — user gesture required
+  const fireAd = useCallback(async () => {
+    if (!cfg) { setAdReady(true); return }
+
+    const show = (window as Record<string, unknown>)[`show_${cfg.zone_id}`] as
+      ((arg?: unknown) => Promise<void>) | undefined
+
+    if (typeof show !== "function") { setAdReady(true); return }
+
+    try {
+      if (cfg.rewarded_interstitial) {
+        await show()
+      } else if (cfg.rewarded_popup) {
+        await show("pop")
+      } else if (cfg.in_app_interstitial) {
+        try {
+          show({ type: "inApp", inAppSettings: { frequency: 1, capping: 0.1, interval: 30, timeout: 3, everyPage: false } })
+        } catch {}
+      }
+    } catch {
+      // Ad dismissed / error — still unlock content
+    } finally {
+      setAdReady(true)
+    }
+  }, [cfg])
+
+  return { adReady, sdkReady, cfg, fireAd }
 }

@@ -9,6 +9,7 @@ import { useEffect, useState } from "react"
 import { HlsPlayer } from "@/components/hls-player"
 import { AlertCircle, ArrowLeft, Film, Clock, HardDrive } from "lucide-react"
 import { useAds } from "@/hooks/use-ads"
+import { AdGate } from "@/components/ad-gate"
 
 interface RelatedVideo {
   id: string
@@ -134,9 +135,7 @@ export default function WatchPage() {
   const [error,   setError]   = useState<string | null>(null)
   const [activeQ, setActiveQ] = useState("")
 
-  // adReady = true once ad has been shown AND dismissed (or skipped if ads off)
-  // Content must not render until BOTH loading=false AND adReady=true
-  const { adReady } = useAds()
+  const { adReady, sdkReady, cfg, fireAd } = useAds()
 
   function loadSession(sessionId: string) {
     if (!/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
@@ -190,9 +189,22 @@ export default function WatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Show skeleton until BOTH the session is loaded AND the ad has been dismissed
-  if (loading || !adReady) return <WatchSkeleton />
-  if (error || !session)   return <WatchError message={error ?? "Video unavailable or link expired."} />
+  // Show skeleton while loading session data
+  if (loading) return <WatchSkeleton />
+  if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
+
+  // Show AdGate consent popup before revealing the player
+  // cfg is only set when ads are enabled and SDK is available
+  if (!adReady && cfg) {
+    return (
+      <AdGate
+        cfg={cfg}
+        sdkReady={sdkReady}
+        pageType="watch"
+        onAdDone={fireAd}
+      />
+    )
+  }
 
   const hasStream = !!session.stream_url
   const activeSrc = session.all_stream_urls && Object.keys(session.all_stream_urls).length > 0
