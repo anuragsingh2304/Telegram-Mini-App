@@ -19,21 +19,25 @@ interface LinkData {
 }
 
 // Resolve the short code from multiple sources
+// Supports go_ prefix (from mini app URL) and plain codes (from /go/[code] path)
 function resolveShortCode(): string | null {
   if (typeof window === "undefined") return null
-  
+
+  const strip = (v: string) => v.startsWith("go_") ? v.replace("go_", "") : v
+
   // Source 1: Telegram WebApp SDK (for mini app URL with startapp)
   const tg = (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp
-  if (tg?.initDataUnsafe?.start_param) return tg.initDataUnsafe.start_param
-  
+  if (tg?.initDataUnsafe?.start_param) return strip(tg.initDataUnsafe.start_param)
+
   // Source 2: URL search params ?startapp= or ?code=
   const p = new URLSearchParams(window.location.search)
   const fromSearch = p.get("startapp") ?? p.get("code")
-  if (fromSearch) return fromSearch
-  
+  if (fromSearch) return strip(fromSearch)
+
   // Source 3: URL hash #startapp= or #tgWebAppStartParam=
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-  return hash.get("startapp") ?? hash.get("code") ?? hash.get("tgWebAppStartParam") ?? null
+  const fromHash = hash.get("startapp") ?? hash.get("code") ?? hash.get("tgWebAppStartParam") ?? null
+  return fromHash ? strip(fromHash) : null
 }
 
 function RedirectSkeleton() {

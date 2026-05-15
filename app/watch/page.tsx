@@ -44,21 +44,40 @@ function pickBestQuality(map: Record<string, string>): string {
 function resolveSessionId(): string | null {
   // Source 1: Telegram WebApp SDK (most reliable in Telegram WebView)
   const tg = window.Telegram?.WebApp
-  if (tg?.initDataUnsafe?.start_param) return tg.initDataUnsafe.start_param
+  if (tg?.initDataUnsafe?.start_param) {
+    const param = tg.initDataUnsafe.start_param
+    // If it starts with go_ it is a link shortener code — redirect and stop
+    if (param.startsWith("go_")) {
+      const code = param.replace("go_", "")
+      window.location.replace("/go/" + code)
+      return null
+    }
+    return param
+  }
 
   // Source 2: URL search params — ?startapp= or ?id=
   const p = new URLSearchParams(window.location.search)
   const fromSearch = p.get("startapp") ?? p.get("id")
-  if (fromSearch) return fromSearch
+  if (fromSearch) {
+    if (fromSearch.startsWith("go_")) {
+      window.location.replace("/go/" + fromSearch.replace("go_", ""))
+      return null
+    }
+    return fromSearch
+  }
 
   // Source 3: URL hash — #startapp= or #tgWebAppStartParam=
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-  return (
-    hash.get("startapp") ??
-    hash.get("id") ??
-    hash.get("tgWebAppStartParam") ??
-    null
-  )
+  const fromHash = hash.get("startapp") ?? hash.get("id") ?? hash.get("tgWebAppStartParam") ?? null
+  if (fromHash) {
+    if (fromHash.startsWith("go_")) {
+      window.location.replace("/go/" + fromHash.replace("go_", ""))
+      return null
+    }
+    return fromHash
+  }
+
+  return null
 }
 
 function WatchSkeleton() {
