@@ -58,32 +58,35 @@ export default function RootLayout({
     <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
       <head>
         {/*
-          Load Telegram WebApp SDK synchronously so window.Telegram is available
-          before any React code runs. afterInteractive = normal <script> tag in <body>.
-          We also fire expand() immediately via an inline script so the WebView
-          never shows a collapsed/blank state.
+          1. Inline script runs immediately on parse — stubs window.Telegram so
+             no "Cannot read properties of undefined" errors fire before the SDK loads.
+          2. afterInteractive <Script> loads the real SDK as a normal browser <script>.
+          3. A second inline script polls until the SDK is ready then calls
+             ready() + expand() — no onLoad handler needed (which is forbidden in
+             Server Components).
         */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `
-              (function() {
-                // Will be populated once telegram-web-app.js loads.
-                // This stub prevents "Cannot read properties of undefined" errors
-                // if any code reads window.Telegram before the SDK loads.
-                window.__tgReady = false;
-              })();
-            `,
+            __html: `window.__tgReady=false;`,
           }}
         />
         <Script
           src="https://telegram.org/js/telegram-web-app.js"
           strategy="afterInteractive"
-          onLoad={() => {
-            // Expand as soon as SDK is available
-            if (typeof window !== "undefined" && window.Telegram?.WebApp) {
-              window.Telegram.WebApp.ready()
-              window.Telegram.WebApp.expand()
-            }
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function poll() {
+                if (window.Telegram && window.Telegram.WebApp) {
+                  window.Telegram.WebApp.ready();
+                  window.Telegram.WebApp.expand();
+                  window.__tgReady = true;
+                } else {
+                  setTimeout(poll, 50);
+                }
+              })();
+            `,
           }}
         />
       </head>
