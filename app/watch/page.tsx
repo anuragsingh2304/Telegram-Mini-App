@@ -134,8 +134,9 @@ export default function WatchPage() {
   const [error,   setError]   = useState<string | null>(null)
   const [activeQ, setActiveQ] = useState("")
 
-  // Fire Monetag ads on mini app open — formats controlled via Admin > Ads Settings
-  useAds()
+  // adReady = true once ad has been shown AND dismissed (or skipped if ads off)
+  // Content must not render until BOTH loading=false AND adReady=true
+  const { adReady } = useAds()
 
   function loadSession(sessionId: string) {
     if (!/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
@@ -189,8 +190,9 @@ export default function WatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  if (loading) return <WatchSkeleton />
-  if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
+  // Show skeleton until BOTH the session is loaded AND the ad has been dismissed
+  if (loading || !adReady) return <WatchSkeleton />
+  if (error || !session)   return <WatchError message={error ?? "Video unavailable or link expired."} />
 
   const hasStream = !!session.stream_url
   const activeSrc = session.all_stream_urls && Object.keys(session.all_stream_urls).length > 0

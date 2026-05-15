@@ -202,8 +202,8 @@ export default function DownloadPage() {
   const [showPopup,  setShowPopup]  = useState(false)
   const [downloaded, setDownloaded] = useState<Record<string, boolean>>({})
 
-  // Fire Monetag ads on mini app open — formats controlled via Admin > Ads Settings
-  useAds()
+  // adReady = true once ad has been shown AND dismissed (or skipped if ads off)
+  const { adReady } = useAds()
 
   useEffect(() => {
     const tryInit = () => {
@@ -249,8 +249,9 @@ export default function DownloadPage() {
   const hasStream    = !!session?.stream_url
   const anyDownload  = session?.download_url || hasQualities
 
-  if (loading) return <DownloadSkeleton />
-  if (error || !session) return <DownloadError message={error ?? "Download unavailable."} />
+  // Show skeleton until BOTH the session is loaded AND the ad has been dismissed
+  if (loading || !adReady) return <DownloadSkeleton />
+  if (error || !session)   return <DownloadError message={error ?? "Download unavailable."} />
 
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col overflow-x-hidden">
