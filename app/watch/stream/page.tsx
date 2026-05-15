@@ -148,17 +148,23 @@ export default function WatchStreamPage() {
     }
     setLoading(true)
     setError(null)
+    console.log("[v0] Loading session:", id)
     fetch(`/api/video?id=${encodeURIComponent(id)}`)
       .then(async (res) => {
         const json = await res.json()
+        console.log("[v0] API response:", json)
         if (!res.ok || json.error) throw new Error(json.error ?? "Video unavailable or link expired.")
         const s = json as VideoSession
+        console.log("[v0] Session loaded, related count:", s.related?.length ?? 0)
         setSession(s)
         // Set initial quality label
         const hasMap = s.all_stream_urls && Object.keys(s.all_stream_urls).length > 0
         setActiveQ(hasMap ? pickBestQuality(s.all_stream_urls) : (s.quality ?? ""))
       })
-      .catch((err: Error) => setError(err.message))
+      .catch((err: Error) => {
+        console.error("[v0] Session load error:", err)
+        setError(err.message)
+      })
       .finally(() => setLoading(false))
   }
 
