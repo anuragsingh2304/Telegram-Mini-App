@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await supabase
     .from("video_sessions")
-    .select("id, title, download_url, poster, size, duration, quality, expires_at")
+    .select("id, title, download_url, stream_url, poster, size, duration, quality, expires_at")
     .eq("id", id)
     .gt("expires_at", new Date().toISOString())
     .maybeSingle()
@@ -39,9 +39,10 @@ export async function GET(req: NextRequest) {
     id:           data.id,
     title:        data.title,
     download_url: data.download_url,
-    poster:       data.poster ?? null,
-    size:         data.size ?? null,
-    duration:     data.duration ?? null,
-    quality:      data.quality ?? null,
+    stream_url:   data.stream_url  || null,
+    poster:       data.poster      ?? null,
+    size:         data.size        ?? null,
+    duration:     data.duration    ?? null,
+    quality:      data.quality     ?? null,
   })
 }
