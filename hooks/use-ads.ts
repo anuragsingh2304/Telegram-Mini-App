@@ -18,7 +18,7 @@ export interface AdsgramConfig {
 }
 
 type ActiveProvider = { type: "monetag"; cfg: MonetagConfig }
-                    | { type: "adsgram"; cfg: AdsgramConfig }
+                    | { type: "adsgram"; blockId: string; format: "reward" | "interstitial" }
                     | null
 
 // ── Monetag helpers ───────────────────────────────────────────────────────────
@@ -78,9 +78,13 @@ function waitForAdsgram(): Promise<boolean> {
   })
 }
 
-// Pick the best available AdsGram blockId: reward first, then interstitial
-function pickAdsgramBlockId(cfg: AdsgramConfig): string | null {
-  return cfg.block_id_reward || cfg.block_id_interstitial || cfg.block_id_banner || null
+// Pick the best available AdsGram format: reward first (priority), then interstitial
+// Returns { blockId, format } to know which format to use when showing ad
+function pickAdsgramFormat(cfg: AdsgramConfig): { blockId: string; format: "reward" | "interstitial" } | null {
+  if (cfg.block_id_reward)       return { blockId: cfg.block_id_reward,       format: "reward" }
+  if (cfg.block_id_interstitial) return { blockId: cfg.block_id_interstitial, format: "interstitial" }
+  // Banner is not supported for ad gate popup (it's inline banner, not full-screen)
+  return null
 }
 
 // ── Hook ─────────────────────────────────────────────────────────────────────
@@ -136,9 +140,9 @@ export function useAds(): {
 
         // ── Fallback: AdsGram ─────────────────────────────────────────────
         if (adsgram) {
-          const blockId = pickAdsgramBlockId(adsgram)
-          if (blockId) {
-            setProvider({ type: "adsgram", cfg: adsgram })
+          const picked = pickAdsgramFormat(adsgram)
+          if (picked) {
+            setProvider({ type: "adsgram", blockId: picked.blockId, format: picked.format })
             setShowGate(true)
             setAdsChecked(true)
             await injectAdsgramSdk()
@@ -184,15 +188,14 @@ export function useAds(): {
         }
 
       } else if (provider.type === "adsgram") {
-        const { cfg } = provider
-        const blockId = pickAdsgramBlockId(cfg)
-        if (!blockId) { setAdReady(true); setShowGate(false); return }
-
+        const { blockId } = provider
+        
         const Adsgram = (window as Record<string, unknown>)["Adsgram"] as
           { init: (opts: { blockId: string }) => { show: () => Promise<unknown> } } | undefined
 
         if (!Adsgram?.init) { setAdReady(true); setShowGate(false); return }
 
+        // Initialize with the specific blockId for this format
         const controller = Adsgram.init({ blockId })
         await controller.show()
       }
