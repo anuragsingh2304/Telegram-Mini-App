@@ -19,7 +19,8 @@ import {
   ChevronLeft,
   Send,
   UserPlus,
-  Settings
+  Settings,
+  Link2
 } from "lucide-react"
 
 const menuItems = [
@@ -29,6 +30,7 @@ const menuItems = [
   { icon: Users, label: "Channels", href: "/admin/channels" },
   { icon: Send, label: "Broadcast", href: "/admin/broadcast" },
   { icon: UserPlus, label: "Sponsor", href: "/admin/sponsor" },
+  { icon: Link2, label: "Link Shortener", href: "/admin/links" },
   { icon: Megaphone, label: "Ads Settings", href: "/admin/ads" },
   { icon: Bot, label: "Bot Settings", href: "/admin/bot" },
   { icon: Users, label: "Telegram Users", href: "/admin/telegram-users" },
