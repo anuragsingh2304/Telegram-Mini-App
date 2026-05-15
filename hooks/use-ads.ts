@@ -6,6 +6,7 @@ export interface MonetagConfig {
   zone_id: string
   rewarded_interstitial: boolean
   rewarded_popup: boolean
+  in_app_interstitial: boolean
 }
 
 // Inject Monetag SDK script once per zone_id
@@ -58,51 +59,32 @@ export function useAds(): {
 
     async function prepare() {
       try {
-        console.log("[v0] useAds: fetching /api/ads/settings")
         const res = await fetch("/api/ads/settings", { cache: "no-store" })
-        console.log("[v0] useAds: fetch response status", res.status)
-        
-        if (!res.ok) { 
-          console.log("[v0] useAds: response not ok, bypassing ads")
-          setAdsChecked(true); setAdReady(true); return 
-        }
+        if (!res.ok) { setAdsChecked(true); setAdReady(true); return }
 
         const json = await res.json()
-        console.log("[v0] useAds: API response", JSON.stringify(json))
         const m = json.monetag as MonetagConfig | null
 
         // No zone or no formats enabled — bypass the gate
-        if (!m?.zone_id) { 
-          console.log("[v0] useAds: no zone_id, bypassing ads")
-          setAdsChecked(true); setAdReady(true); return 
-        }
-        if (!m.rewarded_interstitial && !m.rewarded_popup) { 
-          console.log("[v0] useAds: no formats enabled, bypassing ads")
+        if (!m?.zone_id) { setAdsChecked(true); setAdReady(true); return }
+        if (!m.rewarded_interstitial && !m.rewarded_popup && !m.in_app_interstitial) { 
           setAdsChecked(true); setAdReady(true); return 
         }
 
-        // ─── SHOW GATE IMMEDIATELY ─────────────────────────────────────────
-        console.log("[v0] useAds: ads enabled, showing gate. zone_id:", m.zone_id)
+        // Show gate immediately — SDK loads in background
         setCfg(m)
         setShowGate(true)
-        setAdsChecked(true) // Gate will show, stop skeleton
+        setAdsChecked(true)
 
         // Load SDK in background — enable the button when ready
-        console.log("[v0] useAds: injecting SDK...")
         await injectSdk(m.zone_id)
-        console.log("[v0] useAds: SDK injected, waiting for show function...")
         const ready = await waitForFn(m.zone_id)
-        console.log("[v0] useAds: SDK ready:", ready)
         setSdkReady(ready)
 
         // If SDK never loaded just unlock content
-        if (!ready) { 
-          console.log("[v0] useAds: SDK not ready, unlocking content")
-          setShowGate(false); setAdReady(true) 
-        }
+        if (!ready) { setShowGate(false); setAdReady(true) }
 
-      } catch (err) {
-        console.log("[v0] useAds: error", err)
+      } catch {
         setAdsChecked(true)
         setAdReady(true)
       }
@@ -125,6 +107,19 @@ export function useAds(): {
         await show()
       } else if (cfg.rewarded_popup) {
         await show("pop")
+      } else if (cfg.in_app_interstitial) {
+        // In-app interstitial fires immediately with these settings
+        show({
+          type: "inApp",
+          inAppSettings: {
+            frequency: 1,
+            capping: 0.1,
+            interval: 30,
+            timeout: 0,
+            everyPage: false
+          }
+        })
+        // No await — in_app doesn't return a promise, just fire and unlock
       }
     } catch {
       // User closed ad or error — still unlock content
