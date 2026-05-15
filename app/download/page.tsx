@@ -1,16 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import {
-  Download,
-  AlertCircle,
-  ArrowLeft,
-  CheckCircle2,
-  FileVideo,
-  Clock,
-  HardDrive,
-  Loader2,
-} from "lucide-react"
+import { Download, AlertCircle, CheckCircle2, FileVideo, Clock, HardDrive } from "lucide-react"
 
 interface DownloadSession {
   id: string
@@ -39,13 +30,19 @@ function resolveSessionId(): string | null {
 
 function DownloadSkeleton() {
   return (
-    <div className="min-h-screen bg-[#0d0d1a] flex flex-col p-6 gap-5">
-      <div className="w-full aspect-video bg-[#1a1a2e] rounded-2xl animate-pulse" />
-      <div className="space-y-3">
-        <div className="h-5 bg-[#1a1a2e] rounded-lg animate-pulse w-4/5" />
+    <div className="min-h-screen bg-[#0d0d1a] flex flex-col">
+      {/* Thumbnail shimmer — full width, no padding */}
+      <div className="w-full aspect-video bg-[#1a1a2e] animate-pulse" />
+      {/* Info block */}
+      <div className="px-4 pt-4 space-y-3">
+        <div className="h-4 bg-[#1a1a2e] rounded-lg animate-pulse w-4/5" />
         <div className="h-3 bg-[#1a1a2e] rounded-lg animate-pulse w-2/5" />
       </div>
-      <div className="h-13 bg-[#1a1a2e] rounded-xl animate-pulse mt-2" />
+      {/* Buttons */}
+      <div className="px-4 mt-auto pb-8 pt-6 space-y-3">
+        <div className="h-12 bg-[#1a1a2e] rounded-xl animate-pulse" />
+        <div className="h-11 bg-[#1a1a2e]/60 rounded-xl animate-pulse" />
+      </div>
     </div>
   )
 }
@@ -62,9 +59,8 @@ function DownloadError({ message }: { message: string }) {
       </div>
       <button
         onClick={() => window.Telegram?.WebApp?.close?.()}
-        className="flex items-center gap-2 text-sm text-violet-400 px-4 py-2 rounded-lg border border-violet-500/30"
+        className="text-sm text-violet-400 px-4 py-2 rounded-lg border border-violet-500/30"
       >
-        <ArrowLeft className="w-4 h-4" />
         Close
       </button>
     </div>
@@ -130,24 +126,14 @@ export default function DownloadPage() {
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col overflow-x-hidden">
 
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 pt-5 pb-3">
-        <button
-          onClick={() => window.Telegram?.WebApp?.close?.()}
-          className="w-8 h-8 flex items-center justify-center rounded-full bg-white/5 text-white/60 active:bg-white/10 transition-colors"
-          aria-label="Close"
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <span className="text-white/70 text-sm font-medium">Download</span>
-      </div>
-
-      {/* Poster / thumbnail */}
-      <div className="mx-4 rounded-2xl overflow-hidden bg-[#1a1a2e] aspect-video flex items-center justify-center">
+      {/* Poster — full-width, no outer padding, no border-radius, bleeds edge to edge */}
+      <div className="w-full aspect-video bg-[#1a1a2e] flex items-center justify-center overflow-hidden relative">
         {session.poster
           ? <img src={session.poster} alt={session.title} className="w-full h-full object-cover" />
           : <FileVideo className="w-12 h-12 text-white/10" />
         }
+        {/* Bottom fade so content transitions smoothly into dark bg */}
+        <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#0d0d1a] to-transparent" />
       </div>
 
       {/* File info */}
