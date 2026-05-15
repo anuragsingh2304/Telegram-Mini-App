@@ -39,15 +39,17 @@ function waitForFn(zoneId: string): Promise<boolean> {
 }
 
 export function useAds(): {
-  showGate: boolean   // true = show the consent popup immediately
-  sdkReady: boolean   // true = SDK loaded, button can be enabled
-  adReady:  boolean   // true = ad done / no ads configured — show content
-  fireAd:   () => Promise<void>
+  adsChecked: boolean // true = API resolved (either showing gate or ads bypassed)
+  showGate:   boolean // true = show the consent popup
+  sdkReady:   boolean // true = SDK loaded, button can be enabled
+  adReady:    boolean // true = ad done / no ads configured — show content
+  fireAd:     () => Promise<void>
 } {
-  const [showGate, setShowGate] = useState(false)
-  const [sdkReady, setSdkReady] = useState(false)
-  const [adReady,  setAdReady]  = useState(false)
-  const [cfg,      setCfg]      = useState<MonetagConfig | null>(null)
+  const [adsChecked, setAdsChecked] = useState(false)
+  const [showGate,   setShowGate]   = useState(false)
+  const [sdkReady,   setSdkReady]   = useState(false)
+  const [adReady,    setAdReady]    = useState(false)
+  const [cfg,        setCfg]        = useState<MonetagConfig | null>(null)
   const prepared = useRef(false)
 
   useEffect(() => {
@@ -57,20 +59,21 @@ export function useAds(): {
     async function prepare() {
       try {
         const res = await fetch("/api/ads/settings", { cache: "no-store" })
-        if (!res.ok) { setAdReady(true); return }
+        if (!res.ok) { setAdsChecked(true); setAdReady(true); return }
 
         const json = await res.json()
         const m = json.monetag as MonetagConfig | null
 
         // No zone or no formats enabled — bypass the gate
-        if (!m?.zone_id) { setAdReady(true); return }
-        if (!m.rewarded_interstitial && !m.rewarded_popup) { setAdReady(true); return }
+        if (!m?.zone_id) { setAdsChecked(true); setAdReady(true); return }
+        if (!m.rewarded_interstitial && !m.rewarded_popup) { setAdsChecked(true); setAdReady(true); return }
 
         // ─── SHOW GATE IMMEDIATELY ─────────────────────────────────────────
         // We know ads are enabled → show the consent popup right away.
         // SDK loads in the background; button stays disabled until sdkReady.
         setCfg(m)
         setShowGate(true)
+        setAdsChecked(true) // Gate will show, stop skeleton
 
         // Load SDK in background — enable the button when ready
         await injectSdk(m.zone_id)
@@ -81,6 +84,7 @@ export function useAds(): {
         if (!ready) { setShowGate(false); setAdReady(true) }
 
       } catch {
+        setAdsChecked(true)
         setAdReady(true)
       }
     }
@@ -111,5 +115,5 @@ export function useAds(): {
     }
   }, [cfg])
 
-  return { showGate, sdkReady, adReady, fireAd }
+  return { adsChecked, showGate, sdkReady, adReady, fireAd }
 }

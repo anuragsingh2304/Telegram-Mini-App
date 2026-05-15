@@ -135,7 +135,7 @@ export default function WatchPage() {
   const [error,   setError]   = useState<string | null>(null)
   const [activeQ, setActiveQ] = useState("")
 
-  const { showGate, sdkReady, adReady, fireAd } = useAds()
+  const { adsChecked, showGate, sdkReady, adReady, fireAd } = useAds()
 
   function loadSession(sessionId: string) {
     if (!/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
@@ -189,15 +189,17 @@ export default function WatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Show skeleton while loading session data
-  if (loading) return <WatchSkeleton />
-  if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
+  // Show skeleton until BOTH session is loaded AND ads check is complete
+  if (loading || !adsChecked) return <WatchSkeleton />
 
-  // showGate=true as soon as API confirms ads are enabled — shows instantly
-  // sdkReady flips true once SDK has loaded in background — enables the button
+  // Show ad gate popup — BEFORE showing any content
+  // This ensures user sees popup immediately after loading completes
   if (showGate && !adReady) {
     return <AdGate sdkReady={sdkReady} pageType="watch" onAdDone={fireAd} />
   }
+
+  // Show error only after ads are resolved
+  if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
 
   const hasStream = !!session.stream_url
   const activeSrc = session.all_stream_urls && Object.keys(session.all_stream_urls).length > 0

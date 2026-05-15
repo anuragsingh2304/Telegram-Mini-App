@@ -203,7 +203,7 @@ export default function DownloadPage() {
   const [showPopup,  setShowPopup]  = useState(false)
   const [downloaded, setDownloaded] = useState<Record<string, boolean>>({})
 
-  const { showGate, sdkReady, adReady, fireAd } = useAds()
+  const { adsChecked, showGate, sdkReady, adReady, fireAd } = useAds()
 
   useEffect(() => {
     const tryInit = () => {
@@ -249,14 +249,16 @@ export default function DownloadPage() {
   const hasStream    = !!session?.stream_url
   const anyDownload  = session?.download_url || hasQualities
 
-  // Show skeleton while session is loading
-  if (loading) return <DownloadSkeleton />
-  if (error || !session) return <DownloadError message={error ?? "Download unavailable."} />
+  // Show skeleton until BOTH session is loaded AND ads check is complete
+  if (loading || !adsChecked) return <DownloadSkeleton />
 
-  // showGate=true the moment API confirms ads are on — popup shows instantly
+  // Show ad gate popup — BEFORE showing any content
   if (showGate && !adReady) {
     return <AdGate sdkReady={sdkReady} pageType="download" onAdDone={fireAd} />
   }
+
+  // Show error only after ads are resolved
+  if (error || !session) return <DownloadError message={error ?? "Download unavailable."} />
 
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col overflow-x-hidden">
