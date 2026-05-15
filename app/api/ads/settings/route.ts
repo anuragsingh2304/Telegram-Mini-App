@@ -14,7 +14,8 @@ export async function GET() {
     .select(
       "provider, is_enabled, zone_id, script_url, " +
       "monetag_zone_id, monetag_rewarded_interstitial, monetag_rewarded_popup, monetag_in_app_interstitial, " +
-      "adsgram_block_id_reward, adsgram_block_id_interstitial, adsgram_block_id_banner"
+      "adsgram_block_id_reward, adsgram_block_id_interstitial, adsgram_block_id_task, " +
+      "adsgram_reward_enabled, adsgram_interstitial_enabled, adsgram_task_enabled"
     )
     .in("provider", ["monetag", "adsgram"])
 
@@ -23,7 +24,7 @@ export async function GET() {
   }
 
   const monetagRow = data.find((r) => r.provider === "monetag" && r.is_enabled)
-  const adsgramRow  = data.find((r) => r.provider === "adsgram"  && r.is_enabled)
+  const adsgramRow = data.find((r) => r.provider === "adsgram" && r.is_enabled)
 
   // ── Monetag ─────────────────────────────────────────────────────────────
   let monetag = null
@@ -40,17 +41,18 @@ export async function GET() {
   }
 
   // ── AdsGram ──────────────────────────────────────────────────────────────
+  // Only return block IDs where BOTH toggle is ON AND block ID is set
   let adsgram = null
   if (adsgramRow) {
-    const hasAny =
-      adsgramRow.adsgram_block_id_reward ||
-      adsgramRow.adsgram_block_id_interstitial ||
-      adsgramRow.adsgram_block_id_banner
-    if (hasAny) {
+    const rewardId       = adsgramRow.adsgram_reward_enabled       && adsgramRow.adsgram_block_id_reward       ? adsgramRow.adsgram_block_id_reward       : null
+    const interstitialId = adsgramRow.adsgram_interstitial_enabled && adsgramRow.adsgram_block_id_interstitial ? adsgramRow.adsgram_block_id_interstitial : null
+    const taskId         = adsgramRow.adsgram_task_enabled         && adsgramRow.adsgram_block_id_task         ? adsgramRow.adsgram_block_id_task         : null
+
+    if (rewardId || interstitialId || taskId) {
       adsgram = {
-        block_id_reward:       adsgramRow.adsgram_block_id_reward        || null,
-        block_id_interstitial: adsgramRow.adsgram_block_id_interstitial  || null,
-        block_id_banner:       adsgramRow.adsgram_block_id_banner        || null,
+        block_id_reward:       rewardId,
+        block_id_interstitial: interstitialId,
+        block_id_task:         taskId,
       }
     }
   }

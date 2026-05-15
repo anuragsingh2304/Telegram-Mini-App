@@ -14,11 +14,11 @@ export interface MonetagConfig {
 export interface AdsgramConfig {
   block_id_reward:       string | null
   block_id_interstitial: string | null
-  block_id_banner:       string | null
+  block_id_task:         string | null
 }
 
 type ActiveProvider = { type: "monetag"; cfg: MonetagConfig }
-                    | { type: "adsgram"; blockId: string; format: "reward" | "interstitial" }
+                    | { type: "adsgram"; blockId: string; format: "reward" | "interstitial" | "task" }
                     | null
 
 // ── Monetag helpers ───────────────────────────────────────────────────────────
@@ -78,12 +78,13 @@ function waitForAdsgram(): Promise<boolean> {
   })
 }
 
-// Pick the best available AdsGram format: reward first (priority), then interstitial
+// Pick the best available AdsGram format: reward first (priority), then interstitial, then task
 // Returns { blockId, format } to know which format to use when showing ad
-function pickAdsgramFormat(cfg: AdsgramConfig): { blockId: string; format: "reward" | "interstitial" } | null {
+// Only enabled formats with block IDs will be returned from API
+function pickAdsgramFormat(cfg: AdsgramConfig): { blockId: string; format: "reward" | "interstitial" | "task" } | null {
   if (cfg.block_id_reward)       return { blockId: cfg.block_id_reward,       format: "reward" }
   if (cfg.block_id_interstitial) return { blockId: cfg.block_id_interstitial, format: "interstitial" }
-  // Banner is not supported for ad gate popup (it's inline banner, not full-screen)
+  if (cfg.block_id_task)         return { blockId: cfg.block_id_task,         format: "task" }
   return null
 }
 

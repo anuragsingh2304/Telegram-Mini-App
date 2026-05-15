@@ -40,10 +40,10 @@ interface AdProvider {
   // AdsGram-specific (separate blockId per format + toggles)
   adsgram_block_id_reward: string
   adsgram_block_id_interstitial: string
-  adsgram_block_id_banner: string
+  adsgram_block_id_task: string
   adsgram_reward_enabled: boolean
   adsgram_interstitial_enabled: boolean
-  adsgram_banner_enabled: boolean
+  adsgram_task_enabled: boolean
 }
 
 const defaultProvider = (provider: string): AdProvider => ({
@@ -60,10 +60,10 @@ const defaultProvider = (provider: string): AdProvider => ({
   monetag_in_app_interstitial: false,
   adsgram_block_id_reward: "",
   adsgram_block_id_interstitial: "",
-  adsgram_block_id_banner: "",
+  adsgram_block_id_task: "",
   adsgram_reward_enabled: false,
   adsgram_interstitial_enabled: false,
-  adsgram_banner_enabled: false,
+  adsgram_task_enabled: false,
 })
 
 export default function AdsSettingsPage() {
@@ -128,10 +128,10 @@ export default function AdsSettingsPage() {
         monetag_in_app_interstitial: p.monetag_in_app_interstitial,
         adsgram_block_id_reward: p.adsgram_block_id_reward,
         adsgram_block_id_interstitial: p.adsgram_block_id_interstitial,
-        adsgram_block_id_banner: p.adsgram_block_id_banner,
+        adsgram_block_id_task: p.adsgram_block_id_task,
         adsgram_reward_enabled: p.adsgram_reward_enabled,
         adsgram_interstitial_enabled: p.adsgram_interstitial_enabled,
-        adsgram_banner_enabled: p.adsgram_banner_enabled,
+        adsgram_task_enabled: p.adsgram_task_enabled,
         user_id: user.id,
       }
 
@@ -353,24 +353,25 @@ export default function AdsSettingsPage() {
                         />
                       </div>
 
-                      {/* Banner */}
+                      {/* Task */}
                       <div className="space-y-1.5">
-                        <SettingsRow label="Banner Ads">
+                        <SettingsRow label="Task Ads">
                           <ToggleSwitch
-                            checked={p.adsgram_banner_enabled}
-                            onCheckedChange={(v) => updateProvider(meta.key, { adsgram_banner_enabled: v })}
+                            checked={p.adsgram_task_enabled}
+                            onCheckedChange={(v) => updateProvider(meta.key, { adsgram_task_enabled: v })}
                             size="sm"
                             disabled={!p.is_enabled}
                           />
                         </SettingsRow>
                         <input
                           type="text"
-                          value={p.adsgram_block_id_banner}
-                          onChange={(e) => updateProvider(meta.key, { adsgram_block_id_banner: e.target.value })}
-                          placeholder="Banner Block ID (e.g. 4956)"
-                          disabled={!p.is_enabled || !p.adsgram_banner_enabled}
+                          value={p.adsgram_block_id_task}
+                          onChange={(e) => updateProvider(meta.key, { adsgram_block_id_task: e.target.value })}
+                          placeholder="Task Block ID (e.g. 4956)"
+                          disabled={!p.is_enabled || !p.adsgram_task_enabled}
                           className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50 font-mono"
                         />
+                        <p className="text-[9px] text-muted-foreground">Native ad - user subscribes to channel or opens mini app</p>
                       </div>
                     </div>
 
@@ -380,7 +381,7 @@ export default function AdsSettingsPage() {
                         <a href="https://partner.adsgram.ai" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                           partner.adsgram.ai
                         </a>
-                        . Priority: Reward &rarr; Interstitial &rarr; Banner.
+                        . Priority: Reward &rarr; Interstitial &rarr; Task.
                         <br />
                         <span className="text-amber-400/70 font-medium">Fallback:</span> AdsGram ads show when Monetag is disabled.
                       </p>
