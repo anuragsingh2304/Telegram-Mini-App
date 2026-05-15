@@ -76,7 +76,7 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
 } | null> {
   const { data: botData } = await supabase
     .from("bot_settings")
-    .select("bot_token, mini_app_url, web_app_url")
+    .select("bot_token, mini_app_url, web_app_url, webhook_url")
     .not("bot_token", "is", null)
     .neq("bot_token", "")
     .order("created_at", { ascending: false })
@@ -91,10 +91,21 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
     .limit(1)
     .maybeSingle()
 
+  // Derive web_app_url from webhook_url if not explicitly set.
+  // webhook_url is always saved as https://<domain>/api/telegram/webhook
+  // so the app origin is just the domain part.
+  let webAppUrl = botData.web_app_url || ""
+  if (!webAppUrl && botData.webhook_url) {
+    try {
+      const origin = new URL(botData.webhook_url).origin
+      webAppUrl = origin + "/watch"
+    } catch {}
+  }
+
   return {
-    token:       botData.bot_token,
+    token:        botData.bot_token,
     mini_app_url: botData.mini_app_url || "",
-    web_app_url:  botData.web_app_url  || "",
+    web_app_url:  webAppUrl,
     welcome:      appData?.welcome_message || "Welcome! You have successfully started the bot.",
   }
 }
@@ -538,8 +549,9 @@ export async function POST(req: Request) {
             if (hasStream && sessionId) {
               const webAppBase = config.web_app_url || config.mini_app_url
               if (webAppBase) {
-                const base = webAppBase.replace(/\/watch\/?$/, "/watch").replace(/\/$/, "")
-                const watchUrl = base + "?startapp=" + sessionId
+                // Strip any trailing /watch or / so we always get a clean origin
+                const origin = webAppBase.replace(/\/watch\/?$/, "").replace(/\/$/, "")
+                const watchUrl = origin + "/watch?startapp=" + sessionId
                 if (config.web_app_url) {
                   keyboard.push([{ text: "Watch", web_app: { url: watchUrl } }])
                 } else {
@@ -551,10 +563,8 @@ export async function POST(req: Request) {
             // ── Download button — always shown when download link exists ──────
             if (hasDownload) {
               if (config.web_app_url && sessionId) {
-                const dlBase = config.web_app_url
-                  .replace(/\/watch\/?$/, "/download")
-                  .replace(/\/$/, "")
-                const dlUrl = dlBase + "?startapp=" + sessionId
+                const origin = config.web_app_url.replace(/\/watch\/?$/, "").replace(/\/$/, "")
+                const dlUrl = origin + "/download?startapp=" + sessionId
                 keyboard.push([{ text: "Download", web_app: { url: dlUrl } }])
               } else {
                 // Fallback: plain URL (works even without web_app_url configured)
