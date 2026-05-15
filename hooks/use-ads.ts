@@ -58,32 +58,51 @@ export function useAds(): {
 
     async function prepare() {
       try {
+        console.log("[v0] useAds: fetching /api/ads/settings")
         const res = await fetch("/api/ads/settings", { cache: "no-store" })
-        if (!res.ok) { setAdsChecked(true); setAdReady(true); return }
+        console.log("[v0] useAds: fetch response status", res.status)
+        
+        if (!res.ok) { 
+          console.log("[v0] useAds: response not ok, bypassing ads")
+          setAdsChecked(true); setAdReady(true); return 
+        }
 
         const json = await res.json()
+        console.log("[v0] useAds: API response", JSON.stringify(json))
         const m = json.monetag as MonetagConfig | null
 
         // No zone or no formats enabled — bypass the gate
-        if (!m?.zone_id) { setAdsChecked(true); setAdReady(true); return }
-        if (!m.rewarded_interstitial && !m.rewarded_popup) { setAdsChecked(true); setAdReady(true); return }
+        if (!m?.zone_id) { 
+          console.log("[v0] useAds: no zone_id, bypassing ads")
+          setAdsChecked(true); setAdReady(true); return 
+        }
+        if (!m.rewarded_interstitial && !m.rewarded_popup) { 
+          console.log("[v0] useAds: no formats enabled, bypassing ads")
+          setAdsChecked(true); setAdReady(true); return 
+        }
 
         // ─── SHOW GATE IMMEDIATELY ─────────────────────────────────────────
-        // We know ads are enabled → show the consent popup right away.
-        // SDK loads in the background; button stays disabled until sdkReady.
+        console.log("[v0] useAds: ads enabled, showing gate. zone_id:", m.zone_id)
         setCfg(m)
         setShowGate(true)
         setAdsChecked(true) // Gate will show, stop skeleton
 
         // Load SDK in background — enable the button when ready
+        console.log("[v0] useAds: injecting SDK...")
         await injectSdk(m.zone_id)
+        console.log("[v0] useAds: SDK injected, waiting for show function...")
         const ready = await waitForFn(m.zone_id)
+        console.log("[v0] useAds: SDK ready:", ready)
         setSdkReady(ready)
 
         // If SDK never loaded just unlock content
-        if (!ready) { setShowGate(false); setAdReady(true) }
+        if (!ready) { 
+          console.log("[v0] useAds: SDK not ready, unlocking content")
+          setShowGate(false); setAdReady(true) 
+        }
 
-      } catch {
+      } catch (err) {
+        console.log("[v0] useAds: error", err)
         setAdsChecked(true)
         setAdReady(true)
       }

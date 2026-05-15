@@ -3,8 +3,8 @@ import { NextResponse } from "next/server"
 
 // Public endpoint — no auth required.
 // Returns active ad settings for the mini app (watch/download pages).
-// Cached for 60s so every page load doesn't hit the DB.
-export const revalidate = 60
+// Force dynamic to always get fresh data from DB (not cached at build time)
+export const dynamic = "force-dynamic"
 
 export async function GET() {
   const supabase = await createClient()
