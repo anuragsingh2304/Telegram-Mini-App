@@ -130,11 +130,23 @@ export default function RedirectPage() {
   const handleContinue = () => {
     if (!linkData) return
     setRedirecting(true)
-    
-    // Small delay for animation then redirect
-    setTimeout(() => {
-      window.location.href = linkData.destination_url
-    }, 500)
+
+    const url = linkData.destination_url
+
+    // Telegram WebApp — must use SDK methods to open external URLs
+    const tg = (window as unknown as {
+      Telegram?: { WebApp?: { openLink?: (url: string) => void; openTelegramLink?: (url: string) => void } }
+    }).Telegram?.WebApp
+
+    if (tg?.openLink) {
+      // openLink opens any URL in the default browser from within Telegram
+      tg.openLink(url)
+      // Reset redirecting after brief delay (WebApp stays open)
+      setTimeout(() => setRedirecting(false), 1500)
+    } else {
+      // Normal browser — direct navigation
+      window.location.href = url
+    }
   }
 
   // Show skeleton while loading

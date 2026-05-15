@@ -443,14 +443,28 @@ export async function POST(req: Request) {
         if (linkData) {
           // Increment bot clicks
           await supabase.rpc("increment_bot_clicks", { link_id: linkData.id })
+
+          // Build the /go/CODE url from webhook origin — most reliable source
+          let webAppUrl = ""
           
-          // Get the web app URL for the mini app button
-          let webAppUrl = config.web_app_url || config.mini_app_url
-          if (webAppUrl) {
-            const origin = webAppUrl.replace(/\/watch\/?$/, "").replace(/\/$/, "")
-            webAppUrl = origin + "/go/" + shortCode
+          // Use webhook_url to derive app origin (always available)
+          const { data: botRaw } = await supabase
+            .from("bot_settings")
+            .select("webhook_url, web_app_url")
+            .not("bot_token", "is", null)
+            .neq("bot_token", "")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+
+          if (botRaw?.web_app_url) {
+            // Strip any path from web_app_url to get origin
+            try { webAppUrl = new URL(botRaw.web_app_url).origin + "/go/" + shortCode } catch {}
           }
-          
+          if (!webAppUrl && botRaw?.webhook_url) {
+            try { webAppUrl = new URL(botRaw.webhook_url).origin + "/go/" + shortCode } catch {}
+          }
+
           // Send custom message with inline web_app button
           const keyboard = webAppUrl ? {
             inline_keyboard: [[{
@@ -458,11 +472,11 @@ export async function POST(req: Request) {
               web_app: { url: webAppUrl }
             }]]
           } : undefined
-          
+
           await sendMessage(config.token, chatId, linkData.bot_message || "Click the button below to continue", {
             reply_markup: keyboard
           })
-          
+
           return Response.json({ ok: true })
         }
         // If link not found, continue to normal welcome

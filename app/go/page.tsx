@@ -120,13 +120,18 @@ function GoPageContent() {
   const handleContinue = () => {
     if (!linkData) return
     setRedirecting(true)
-    
-    // For Telegram WebApp, use openLink to open external URL
-    const tg = (window as unknown as { Telegram?: { WebApp?: { openLink?: (url: string) => void } } }).Telegram?.WebApp
+
+    const url = linkData.destination_url
+
+    const tg = (window as unknown as {
+      Telegram?: { WebApp?: { openLink?: (url: string) => void } }
+    }).Telegram?.WebApp
+
     if (tg?.openLink) {
-      tg.openLink(linkData.destination_url)
+      tg.openLink(url)
+      setTimeout(() => setRedirecting(false), 1500)
     } else {
-      window.location.href = linkData.destination_url
+      window.location.href = url
     }
   }
 
