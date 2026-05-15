@@ -18,26 +18,31 @@ interface LinkData {
   is_active: boolean
 }
 
-// Resolve the short code from multiple sources
-// Supports go_ prefix (from mini app URL) and plain codes (from /go/[code] path)
-function resolveShortCode(): string | null {
+// Strip go_ prefix — added to mini app startapp param so /watch can detect and redirect
+function clean(code: string): string {
+  return code.startsWith("go_") ? code.slice(3) : code
+}
+
+// Resolve short code from Telegram WebApp SDK or URL params
+// Called after 300ms delay to allow Telegram SDK to inject start_param
+function resolveCode(): string | null {
   if (typeof window === "undefined") return null
 
-  const strip = (v: string) => v.startsWith("go_") ? v.replace("go_", "") : v
+  // 1. Telegram WebApp SDK — most reliable inside Telegram
+  const tg = (window as unknown as {
+    Telegram?: { WebApp?: { initDataUnsafe?: { start_param?: string } } }
+  }).Telegram?.WebApp
+  if (tg?.initDataUnsafe?.start_param) return clean(tg.initDataUnsafe.start_param)
 
-  // Source 1: Telegram WebApp SDK (for mini app URL with startapp)
-  const tg = (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp
-  if (tg?.initDataUnsafe?.start_param) return strip(tg.initDataUnsafe.start_param)
-
-  // Source 2: URL search params ?startapp= or ?code=
+  // 2. URL search params ?startapp= or ?code=
   const p = new URLSearchParams(window.location.search)
   const fromSearch = p.get("startapp") ?? p.get("code")
-  if (fromSearch) return strip(fromSearch)
+  if (fromSearch) return clean(fromSearch)
 
-  // Source 3: URL hash #startapp= or #tgWebAppStartParam=
+  // 3. URL hash #startapp= or #tgWebAppStartParam=
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
   const fromHash = hash.get("startapp") ?? hash.get("code") ?? hash.get("tgWebAppStartParam") ?? null
-  return fromHash ? strip(fromHash) : null
+  return fromHash ? clean(fromHash) : null
 }
 
 function RedirectSkeleton() {
@@ -68,191 +73,136 @@ function RedirectError({ message }: { message: string }) {
 
 function GoPageContent() {
   const searchParams = useSearchParams()
-  
-  const [code, setCode] = useState<string | null>(null)
+
   const [linkData, setLinkData] = useState<LinkData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading]   = useState(true)
+  const [error, setError]       = useState<string | null>(null)
   const [redirecting, setRedirecting] = useState(false)
 
   const { adsChecked, showGate, sdkReady, adReady, fireAd } = useAds()
   const supabase = createClient()
 
-  // Resolve code on mount
   useEffect(() => {
-    const resolved = resolveShortCode()
-    setCode(resolved)
-    if (!resolved) {
-      setError("No link code provided")
-      setLoading(false)
-    }
-  }, [searchParams])
+    // 300ms delay to let Telegram SDK inject start_param before reading it
+    const t = setTimeout(async () => {
+      const code = resolveCode()
+      if (!code) {
+        setError("No link code found")
+        setLoading(false)
+        return
+      }
 
-  // Fetch link data
-  useEffect(() => {
-    async function fetchLink() {
-      if (!code) return
-
-      const { data, error: fetchError } = await supabase
+      const { data, error: err } = await supabase
         .from("shortened_links")
         .select("id, short_code, destination_url, title, description, button_text, is_active")
         .eq("short_code", code)
         .single()
 
-      if (fetchError || !data) {
+      if (err || !data) {
         setError("This link does not exist or has expired")
-        setLoading(false)
-        return
-      }
-
-      if (!data.is_active) {
+      } else if (!data.is_active) {
         setError("This link has been deactivated")
-        setLoading(false)
-        return
+      } else {
+        supabase.rpc("increment_miniapp_clicks", { link_id: data.id })
+        setLinkData(data)
       }
-
-      // Increment click count (miniapp click)
-      await supabase.rpc("increment_miniapp_clicks", { link_id: data.id })
-
-      setLinkData(data)
       setLoading(false)
-    }
+    }, 300)
 
-    if (code) fetchLink()
-  }, [code, supabase])
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   const handleContinue = () => {
     if (!linkData) return
     setRedirecting(true)
-
     const url = linkData.destination_url
 
+    // Telegram WebApp: try_instant_view:false forces external browser
     const tg = (window as unknown as {
-      Telegram?: { WebApp?: { openLink?: (url: string) => void } }
+      Telegram?: { WebApp?: { openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void } }
     }).Telegram?.WebApp
 
     if (tg?.openLink) {
-      tg.openLink(url)
-      setTimeout(() => setRedirecting(false), 1500)
+      tg.openLink(url, { try_instant_view: false })
+      setTimeout(() => setRedirecting(false), 2000)
     } else {
-      window.location.href = url
+      window.open(url, "_blank", "noopener,noreferrer")
+      setTimeout(() => setRedirecting(false), 1000)
     }
   }
 
-  // Show skeleton while loading
   if (loading || !adsChecked) return <RedirectSkeleton />
+  if (error || !linkData)     return <RedirectError message={error ?? "Link unavailable"} />
 
-  // Show error
-  if (error || !linkData) return <RedirectError message={error ?? "Link unavailable"} />
-
-  // Show ad gate first
   if (showGate && !adReady) {
     return <AdGate sdkReady={sdkReady} pageType="watch" onAdDone={fireAd} />
   }
 
-  // Show landing page after ads
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <motion.div
         className="w-full max-w-sm space-y-6 text-center"
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
+        transition={{ duration: 0.4 }}
       >
-        {/* Icon */}
         <motion.div
           className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto"
           initial={{ scale: 0 }}
           animate={{ scale: 1 }}
-          transition={{ delay: 0.2, type: "spring", stiffness: 200 }}
+          transition={{ delay: 0.15, type: "spring", stiffness: 200 }}
         >
           <ExternalLink className="w-8 h-8 text-primary" />
         </motion.div>
 
-        {/* Title */}
         <motion.h1
-          className="text-xl font-bold text-foreground"
+          className="text-xl font-bold text-foreground text-balance"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 0.3 }}
+          transition={{ delay: 0.25 }}
         >
           {linkData.title}
         </motion.h1>
 
-        {/* Description */}
         {linkData.description && (
           <motion.p
-            className="text-sm text-muted-foreground"
+            className="text-sm text-muted-foreground leading-relaxed"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 0.4 }}
+            transition={{ delay: 0.35 }}
           >
             {linkData.description}
           </motion.p>
         )}
 
-        {/* Animated Button */}
-        <motion.button
-          onClick={handleContinue}
-          disabled={redirecting}
-          className="relative w-full py-4 px-6 bg-primary text-primary-foreground rounded-lg font-semibold text-base overflow-hidden disabled:opacity-70"
+        <motion.div
+          className="relative"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.5 }}
-          whileHover={{ scale: 1.02 }}
-          whileTap={{ scale: 0.98 }}
+          transition={{ delay: 0.45 }}
         >
-          {/* Pulse animation */}
-          <motion.span
-            className="absolute inset-0 bg-white/20 rounded-lg"
-            animate={{
-              scale: [1, 1.05, 1],
-              opacity: [0.5, 0, 0.5]
-            }}
-            transition={{
-              duration: 2,
-              repeat: Infinity,
-              ease: "easeInOut"
-            }}
-          />
-          
-          {/* Ring pulse */}
-          <motion.span
-            className="absolute inset-0 border-2 border-primary rounded-lg"
-            animate={{
-              scale: [1, 1.1, 1.2],
-              opacity: [0.8, 0.4, 0]
-            }}
-            transition={{
-              duration: 1.5,
-              repeat: Infinity,
-              ease: "easeOut"
-            }}
-          />
-
-          <span className="relative flex items-center justify-center gap-2">
+          <span className="absolute inset-0 rounded-xl bg-primary/30 animate-ping pointer-events-none" />
+          <button
+            onClick={handleContinue}
+            disabled={redirecting}
+            className="relative w-full py-4 px-6 bg-primary text-primary-foreground rounded-xl font-semibold text-base flex items-center justify-center gap-2 disabled:opacity-70 active:scale-95 transition-transform"
+          >
             {redirecting ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Redirecting...
-              </>
+              <><Loader2 className="w-5 h-5 animate-spin" />Opening...</>
             ) : (
-              <>
-                <ExternalLink className="w-5 h-5" />
-                {linkData.button_text}
-              </>
+              <><ExternalLink className="w-5 h-5" />{linkData.button_text}</>
             )}
-          </span>
-        </motion.button>
+          </button>
+        </motion.div>
 
-        {/* Subtle hint */}
         <motion.p
           className="text-[10px] text-muted-foreground"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 0.7 }}
+          transition={{ delay: 0.6 }}
         >
-          You will be redirected to the destination
+          Opens in your browser
         </motion.p>
       </motion.div>
     </div>
