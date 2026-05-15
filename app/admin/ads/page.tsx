@@ -37,10 +37,13 @@ interface AdProvider {
   monetag_rewarded_interstitial: boolean
   monetag_rewarded_popup: boolean
   monetag_in_app_interstitial: boolean
-  // AdsGram-specific (separate blockId per format)
+  // AdsGram-specific (separate blockId per format + toggles)
   adsgram_block_id_reward: string
   adsgram_block_id_interstitial: string
   adsgram_block_id_banner: string
+  adsgram_reward_enabled: boolean
+  adsgram_interstitial_enabled: boolean
+  adsgram_banner_enabled: boolean
 }
 
 const defaultProvider = (provider: string): AdProvider => ({
@@ -58,6 +61,9 @@ const defaultProvider = (provider: string): AdProvider => ({
   adsgram_block_id_reward: "",
   adsgram_block_id_interstitial: "",
   adsgram_block_id_banner: "",
+  adsgram_reward_enabled: false,
+  adsgram_interstitial_enabled: false,
+  adsgram_banner_enabled: false,
 })
 
 export default function AdsSettingsPage() {
@@ -123,6 +129,9 @@ export default function AdsSettingsPage() {
         adsgram_block_id_reward: p.adsgram_block_id_reward,
         adsgram_block_id_interstitial: p.adsgram_block_id_interstitial,
         adsgram_block_id_banner: p.adsgram_block_id_banner,
+        adsgram_reward_enabled: p.adsgram_reward_enabled,
+        adsgram_interstitial_enabled: p.adsgram_interstitial_enabled,
+        adsgram_banner_enabled: p.adsgram_banner_enabled,
         user_id: user.id,
       }
 
@@ -298,51 +307,80 @@ export default function AdsSettingsPage() {
                   </div>
                 )}
 
-                {/* ── AdsGram: separate blockId per format ─────────────────── */}
+                {/* ── AdsGram: separate blockId per format with toggles ───── */}
                 {isAdsgram && (
                   <div className="space-y-3">
-                    <div className="p-2 rounded-sm bg-primary/5 border border-primary/20 space-y-2.5">
-                      <p className="text-[10px] text-primary font-semibold uppercase tracking-wide mb-1">
-                        Block IDs — one per format
-                      </p>
-                      <SettingsField label="Reward Block ID">
+                    <div className="p-2 rounded-sm bg-primary/5 border border-primary/20 space-y-3">
+                      <p className="text-[10px] text-primary font-semibold uppercase tracking-wide">Ad Formats</p>
+
+                      {/* Reward */}
+                      <div className="space-y-1.5">
+                        <SettingsRow label="Reward Ads">
+                          <ToggleSwitch
+                            checked={p.adsgram_reward_enabled}
+                            onCheckedChange={(v) => updateProvider(meta.key, { adsgram_reward_enabled: v })}
+                            size="sm"
+                            disabled={!p.is_enabled}
+                          />
+                        </SettingsRow>
                         <input
                           type="text"
                           value={p.adsgram_block_id_reward}
                           onChange={(e) => updateProvider(meta.key, { adsgram_block_id_reward: e.target.value })}
-                          placeholder="e.g. 4954"
-                          disabled={!p.is_enabled}
+                          placeholder="Reward Block ID (e.g. 4954)"
+                          disabled={!p.is_enabled || !p.adsgram_reward_enabled}
                           className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50 font-mono"
                         />
-                      </SettingsField>
-                      <SettingsField label="Interstitial Block ID">
+                      </div>
+
+                      {/* Interstitial */}
+                      <div className="space-y-1.5">
+                        <SettingsRow label="Interstitial Ads">
+                          <ToggleSwitch
+                            checked={p.adsgram_interstitial_enabled}
+                            onCheckedChange={(v) => updateProvider(meta.key, { adsgram_interstitial_enabled: v })}
+                            size="sm"
+                            disabled={!p.is_enabled}
+                          />
+                        </SettingsRow>
                         <input
                           type="text"
                           value={p.adsgram_block_id_interstitial}
                           onChange={(e) => updateProvider(meta.key, { adsgram_block_id_interstitial: e.target.value })}
-                          placeholder="e.g. 4955"
-                          disabled={!p.is_enabled}
+                          placeholder="Interstitial Block ID (e.g. 4955)"
+                          disabled={!p.is_enabled || !p.adsgram_interstitial_enabled}
                           className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50 font-mono"
                         />
-                      </SettingsField>
-                      <SettingsField label="Banner Block ID">
+                      </div>
+
+                      {/* Banner */}
+                      <div className="space-y-1.5">
+                        <SettingsRow label="Banner Ads">
+                          <ToggleSwitch
+                            checked={p.adsgram_banner_enabled}
+                            onCheckedChange={(v) => updateProvider(meta.key, { adsgram_banner_enabled: v })}
+                            size="sm"
+                            disabled={!p.is_enabled}
+                          />
+                        </SettingsRow>
                         <input
                           type="text"
                           value={p.adsgram_block_id_banner}
                           onChange={(e) => updateProvider(meta.key, { adsgram_block_id_banner: e.target.value })}
-                          placeholder="e.g. 4956"
-                          disabled={!p.is_enabled}
+                          placeholder="Banner Block ID (e.g. 4956)"
+                          disabled={!p.is_enabled || !p.adsgram_banner_enabled}
                           className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50 font-mono"
                         />
-                      </SettingsField>
+                      </div>
                     </div>
+
                     <div className="p-2 rounded-sm bg-muted/20 border border-border/30">
                       <p className="text-[10px] text-muted-foreground">
-                        Get your Block IDs from{" "}
+                        Get Block IDs from{" "}
                         <a href="https://partner.adsgram.ai" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                           partner.adsgram.ai
                         </a>
-                        . Rewarded is used first; Interstitial is the fallback.
+                        . Priority: Reward &rarr; Interstitial &rarr; Banner.
                         <br />
                         <span className="text-amber-400/70 font-medium">Fallback:</span> AdsGram ads show when Monetag is disabled.
                       </p>
