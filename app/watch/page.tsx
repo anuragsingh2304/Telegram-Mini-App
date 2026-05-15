@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react"
 import { HlsPlayer } from "@/components/hls-player"
-import { Download, AlertCircle, ArrowLeft, ExternalLink, Film, Clock, HardDrive } from "lucide-react"
+import { AlertCircle, ArrowLeft, Film, Clock, HardDrive } from "lucide-react"
 
 const MONETAG_SITE_KEY = "YOUR_MONETAG_SITE_KEY"
 
@@ -125,27 +125,27 @@ function WatchError({ message }: { message: string }) {
 
 function RelatedCard({ video, onPlay }: { video: RelatedVideo; onPlay: (id: string) => void }) {
   return (
-    <button onClick={() => onPlay(video.id)} className="flex gap-3 w-full text-left group">
-      <div className="relative flex-shrink-0 w-28 aspect-video rounded-lg overflow-hidden bg-[#1a1a2e]">
+    <button onClick={() => onPlay(video.id)} className="flex flex-col w-full text-left group">
+      <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-[#1a1a2e]">
         {video.poster
           ? <img src={video.poster} alt={video.title} className="w-full h-full object-cover" />
           : <div className="w-full h-full flex items-center justify-center"><Film className="w-5 h-5 text-white/20" /></div>
         }
         {video.duration && (
-          <span className="absolute bottom-1 right-1 text-[9px] bg-black/70 text-white px-1 rounded">
+          <span className="absolute bottom-1 right-1 text-[9px] bg-black/80 text-white px-1.5 py-0.5 rounded font-medium">
             {video.duration}
           </span>
         )}
       </div>
-      <div className="flex-1 min-w-0 py-0.5">
-        <p className="text-white/90 text-xs font-medium leading-snug line-clamp-2 group-hover:text-violet-300 transition-colors">
+      <div className="mt-1.5 px-0.5">
+        <p className="text-white/90 text-[11px] font-medium leading-snug line-clamp-2 group-hover:text-violet-300 transition-colors">
           {video.title}
         </p>
-        <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
           {video.quality && (
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">{video.quality}</span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 font-medium">{video.quality}</span>
           )}
-          {video.size && <span className="text-[10px] text-white/30">{video.size}</span>}
+          {video.size && <span className="text-[9px] text-white/30">{video.size}</span>}
         </div>
       </div>
     </button>
@@ -221,9 +221,8 @@ export default function WatchPage() {
   if (loading) return <WatchSkeleton />
   if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
 
-  const hasQualityMap = session.all_stream_urls && Object.keys(session.all_stream_urls).length > 1
   const hasStream = !!session.stream_url
-  const activeSrc = hasQualityMap
+  const activeSrc = session.all_stream_urls && Object.keys(session.all_stream_urls).length > 0
     ? (session.all_stream_urls[activeQ] ?? session.stream_url ?? "")
     : (session.stream_url ?? "")
 
@@ -253,80 +252,35 @@ export default function WatchPage() {
         </div>
       )}
 
-      <div className="px-4 pt-4 space-y-4">
+      <div className="px-2 pt-3 pb-2">
+        {/* Title — YouTube-style below player */}
         <h1 className="text-white text-sm font-semibold leading-snug break-words">{session.title}</h1>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {activeQ && (
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 font-medium border border-violet-500/30">
-              {activeQ}
-            </span>
-          )}
+        {/* Meta badges — duration + size only */}
+        <div className="flex flex-wrap items-center gap-1.5 mt-2">
           {session.duration && (
-            <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-white/40">
-              <Clock className="w-3 h-3" />{session.duration}
+            <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-white/5 text-white/40">
+              <Clock className="w-2.5 h-2.5" />{session.duration}
             </span>
           )}
           {session.size && (
-            <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-white/40">
-              <HardDrive className="w-3 h-3" />{session.size}
+            <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-white/5 text-white/40">
+              <HardDrive className="w-2.5 h-2.5" />{session.size}
             </span>
           )}
-        </div>
-
-        {hasQualityMap && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] text-white/30 uppercase tracking-widest">Quality</span>
-            {Object.keys(session.all_stream_urls)
-              .sort((a, b) => parseInt(a) - parseInt(b))
-              .map((q) => (
-                <button
-                  key={q}
-                  onClick={() => setActiveQ(q)}
-                  className={
-                    "text-xs px-3 py-1 rounded-full border transition-colors " +
-                    (activeQ === q
-                      ? "bg-violet-600 border-violet-500 text-white"
-                      : "border-white/10 text-white/50 hover:border-white/30")
-                  }
-                >
-                  {q}
-                </button>
-              ))}
-          </div>
-        )}
-
-        <div className="space-y-2.5 pb-4">
-          {session.download_url && (
-            <a
-              href={session.download_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-violet-600 active:bg-violet-700 text-white text-sm font-medium shadow-lg shadow-violet-900/30 transition-colors"
-            >
-              <Download className="w-4 h-4" />
-              Download
-            </a>
-          )}
-          {session.channel_url && (
-            <a
-              href={session.channel_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-white/5 border border-white/10 text-white/70 text-sm font-medium transition-colors"
-            >
-              <ExternalLink className="w-4 h-4" />
-              Open in Terabox
-            </a>
+          {activeQ && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 font-medium">
+              {activeQ}
+            </span>
           )}
         </div>
       </div>
 
       {session.related && session.related.length > 0 && (
-        <div className="px-4 pb-8">
-          <div className="h-px bg-white/5 mb-4" />
-          <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3">Recent Videos</h2>
-          <div className="space-y-4">
+        <div className="px-2 pb-8">
+          <div className="h-px bg-white/5 mb-3" />
+          <h2 className="text-white/40 text-[10px] uppercase tracking-widest mb-3">More Videos</h2>
+          <div className="grid grid-cols-2 gap-x-2 gap-y-4">
             {session.related.map((v) => (
               <RelatedCard key={v.id} video={v} onPlay={loadSession} />
             ))}

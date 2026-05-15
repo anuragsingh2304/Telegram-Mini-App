@@ -313,11 +313,7 @@ export function HlsPlayer({ src, title, poster, qualityMap = {}, defaultQuality,
             style={{ opacity: showControls ? 1 : 0, pointerEvents: showControls ? "auto" : "none" }}
           >
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
-            <div className="relative px-3 pb-3 pt-8 space-y-2">
-              {title && (
-                <p className="text-white/90 text-xs font-medium truncate drop-shadow">{title}</p>
-              )}
-
+            <div className="relative px-3 pb-3 pt-6 space-y-2">
               {/* Seekbar */}
               <div
                 className="relative w-full h-1 bg-white/20 rounded-full cursor-pointer group"
