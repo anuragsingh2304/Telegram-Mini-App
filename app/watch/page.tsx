@@ -1,9 +1,8 @@
 "use client"
 
-// This is the entry point for the Telegram Mini App.
+// Entry point for the Telegram Mini App.
 // Telegram opens: https://<your-domain>/watch?startapp=<sessionId>
-// This page simply renders WatchStreamPage directly — no redirect needed.
-// The stream page reads startapp from window.Telegram.WebApp.initDataUnsafe.start_param
-// and falls back to the ?startapp= query param.
+// via web_app button — Telegram injects start_param into window.Telegram.WebApp.initDataUnsafe.
+// This page is identical to /watch/stream — it IS the stream page.
 
 export { default } from "@/app/watch/stream/page"

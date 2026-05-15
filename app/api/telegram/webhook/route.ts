@@ -72,10 +72,11 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
   token: string
   welcome: string
   mini_app_url: string
+  web_app_url: string    // actual Vercel domain URL — used in web_app buttons
 } | null> {
   const { data: botData } = await supabase
     .from("bot_settings")
-    .select("bot_token, mini_app_url")
+    .select("bot_token, mini_app_url, web_app_url")
     .not("bot_token", "is", null)
     .neq("bot_token", "")
     .order("created_at", { ascending: false })
@@ -91,9 +92,10 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
     .maybeSingle()
 
   return {
-    token: botData.bot_token,
+    token:       botData.bot_token,
     mini_app_url: botData.mini_app_url || "",
-    welcome: appData?.welcome_message || "Welcome! You have successfully started the bot.",
+    web_app_url:  botData.web_app_url  || "",
+    welcome:      appData?.welcome_message || "Welcome! You have successfully started the bot.",
   }
 }
 
@@ -411,7 +413,7 @@ export async function POST(req: Request) {
 
     const newUser = await isNewUser(supabase, from.id)
 
-    // ── /start ───────────────────────────�������──────��─────────────────────────────
+    // ── /start ───────────────────────────���������──────��─────────────────────────────
     if (text === "/start" || text.startsWith("/start ")) {
       const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
       const welcomeText = config.welcome
@@ -520,8 +522,25 @@ export async function POST(req: Request) {
               if (sessionErr) {
                 console.error("[v0] video session insert failed:", sessionErr.message)
               } else {
-                const watchLink = `${config.mini_app_url.replace(/\/$/, "")}?startapp=${sessionId}`
-                keyboard.push([{ text: "Watch", url: watchLink }])
+                // Use web_app button type so Telegram properly injects start_param.
+                // web_app_url must be the actual Vercel domain (not t.me link).
+                // Fallback: if web_app_url not set, use mini_app_url as plain url.
+                const webAppBase = config.web_app_url || config.mini_app_url
+                if (webAppBase) {
+                  const base = webAppBase.replace(/\/$/, "")
+                  const watchWebUrl = `${base}?startapp=${sessionId}`
+
+                  if (config.web_app_url) {
+                    // web_app button — Telegram injects start_param properly
+                    keyboard.push([{
+                      text: "Watch",
+                      web_app: { url: watchWebUrl },
+                    } as unknown as { text: string; url: string }])
+                  } else {
+                    // Fallback plain url (t.me deep link)
+                    keyboard.push([{ text: "Watch", url: watchWebUrl }])
+                  }
+                }
               }
             }
 

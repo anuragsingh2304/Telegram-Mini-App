@@ -26,6 +26,7 @@ interface BotSettings {
   bot_username: string
   webhook_url: string
   mini_app_url: string
+  web_app_url: string   // actual Vercel domain URL for web_app buttons
   is_connected: boolean
 }
 
@@ -34,6 +35,7 @@ const defaults: BotSettings = {
   bot_username: "",
   webhook_url: "",
   mini_app_url: "",
+  web_app_url: "",
   is_connected: false,
 }
 
@@ -71,7 +73,11 @@ export default function BotSettingsPage() {
       const correctedUrl = typeof window !== "undefined"
         ? `${window.location.origin}${correctWebhookPath}`
         : data.webhook_url
-      setSettings({ ...data, webhook_url: correctedUrl })
+      // Auto-fill web_app_url from current origin if not set
+      const autoWebAppUrl = (!data.web_app_url && typeof window !== "undefined")
+        ? `${window.location.origin}/watch`
+        : (data.web_app_url ?? "")
+      setSettings({ ...data, webhook_url: correctedUrl, web_app_url: autoWebAppUrl })
 
       // Silently fix wrong URL in DB
       if (needsFix && data.id) {
@@ -118,12 +124,13 @@ export default function BotSettingsPage() {
     if (!user) { setSaving(false); return }
 
     const payload = {
-      bot_token: settings.bot_token.trim(),
+      bot_token:    settings.bot_token.trim(),
       bot_username: settings.bot_username.trim(),
-      webhook_url: settings.webhook_url.trim(),
+      webhook_url:  settings.webhook_url.trim(),
       mini_app_url: settings.mini_app_url.trim(),
+      web_app_url:  settings.web_app_url.trim(),
       is_connected: settings.is_connected,
-      user_id: user.id,
+      user_id:      user.id,
     }
 
     let error
@@ -413,14 +420,14 @@ export default function BotSettingsPage() {
             </div>
           </SettingsField>
 
-          <SettingsField label="Mini App URL">
+          <SettingsField label="Mini App URL (t.me link)">
             <div className="relative">
               <Zap className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
                 type="url"
                 value={settings.mini_app_url}
                 onChange={(e) => setSettings({ ...settings, mini_app_url: e.target.value })}
-                placeholder="https://t.me/YourBot/app"
+                placeholder="https://t.me/YourBot/watch"
                 className="w-full h-8 pl-8 pr-10 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
               />
               {settings.mini_app_url && (
@@ -433,6 +440,40 @@ export default function BotSettingsPage() {
                   <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
                 </a>
               )}
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">
+              Example: <span className="text-primary font-mono">https://t.me/YourBot/watch</span>
+            </p>
+          </SettingsField>
+
+          <SettingsField label="Web App URL (Vercel domain)">
+            <div className="relative">
+              <Globe className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <input
+                type="url"
+                value={settings.web_app_url}
+                onChange={(e) => setSettings({ ...settings, web_app_url: e.target.value })}
+                placeholder="https://yourapp.vercel.app/watch"
+                className="w-full h-8 pl-8 pr-10 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
+              />
+              {settings.web_app_url && (
+                <a
+                  href={settings.web_app_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-accent rounded-sm transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
+                </a>
+              )}
+            </div>
+            <div className="mt-1 p-2 bg-amber-500/5 border border-amber-500/20 rounded-sm">
+              <p className="text-[10px] text-amber-400 font-medium">Required for Watch button to work</p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                This must be your actual Vercel deployment URL ending in <span className="text-primary font-mono">/watch</span>.
+                Telegram uses this to inject the video session ID into the mini app.
+                Example: <span className="text-primary font-mono">https://yourapp.vercel.app/watch</span>
+              </p>
             </div>
           </SettingsField>
         </SettingsCard>
