@@ -495,14 +495,22 @@ export async function POST(req: Request) {
           // Each file gets its own message with Watch + Download buttons
           for (const file of result.list) {
             const caption = buildTeraboxMessage(file)
-            const keyboard: { text: string; url: string }[][] = []
+
+            // Telegram inline keyboard supports two button types:
+            // { text, url }          — plain URL, opens browser
+            // { text, web_app: {url} } — opens mini app with start_param injected
+            type TgButton = { text: string; url?: string; web_app?: { url: string } }
+            const keyboard: TgButton[][] = []
 
             // ── Watch button via Telegram deep link ────────────────────────
             // 1. Pick best m3u8 stream
             const streamUrl = getBestStreamUrl(file.fast_stream_url ?? {})
 
+            // ── Session ID — shared by both Watch and Download buttons ────────
+            let sessionId: string | null = null
+
             if (streamUrl) {
-              const sessionId = generateSessionId()
+              sessionId = generateSessionId()
               const { error: sessionErr } = await supabase
                 .from("video_sessions")
                 .insert({
@@ -531,25 +539,34 @@ export async function POST(req: Request) {
                   const watchWebUrl = `${base}?startapp=${sessionId}`
 
                   if (config.web_app_url) {
-                    // web_app button — Telegram injects start_param properly
-                    keyboard.push([{
-                      text: "Watch",
-                      web_app: { url: watchWebUrl },
-                    } as unknown as { text: string; url: string }])
+                    // web_app button — Telegram opens mini app and injects start_param
+                    keyboard.push([{ text: "Watch", web_app: { url: watchWebUrl } }])
                   } else {
-                    // Fallback plain url (t.me deep link)
+                    // Fallback: plain URL (t.me deep link)
                     keyboard.push([{ text: "Watch", url: watchWebUrl }])
                   }
                 }
               }
             }
 
-            // Download button — direct link, no routing through mini-app
+            // Download button — web_app opens /download page inside mini app
+            // Falls back to direct URL if web_app_url not configured
             if (file.normal_dlink) {
-              keyboard.push([{ text: "Download", url: file.normal_dlink }])
+              if (config.web_app_url && sessionId) {
+                // Reuse same sessionId — download page reads download_url from it
+                const downloadBase = config.web_app_url
+                  .replace(/\/watch\/?$/, "/download")
+                  .replace(/\/$/, "")
+                const dlWebUrl = `${downloadBase}?startapp=${sessionId}`
+                keyboard.push([{ text: "Download", web_app: { url: dlWebUrl } }])
+              } else {
+                keyboard.push([{ text: "Download", url: file.normal_dlink }])
+              }
             }
 
-            const replyMarkup = keyboard.length > 0 ? { inline_keyboard: keyboard } : undefined
+            const replyMarkup = keyboard.length > 0
+              ? { inline_keyboard: keyboard as unknown as { text: string; url: string }[][] }
+              : undefined
 
             if (file.thumbnail) {
               await sendPhoto(config.token, chatId, file.thumbnail, caption, { reply_markup: replyMarkup })
