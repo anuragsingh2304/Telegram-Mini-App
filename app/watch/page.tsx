@@ -191,23 +191,36 @@ export default function WatchPage() {
   if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
 
   const hasQualityMap = session.all_stream_urls && Object.keys(session.all_stream_urls).length > 1
+  const hasStream = !!session.stream_url
   const activeSrc = hasQualityMap
-    ? (session.all_stream_urls[activeQ] ?? session.stream_url)
-    : session.stream_url
+    ? (session.all_stream_urls[activeQ] ?? session.stream_url ?? "")
+    : (session.stream_url ?? "")
 
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col overflow-x-hidden">
 
-      <div className="w-full sticky top-0 z-10">
-        <HlsPlayer
-          src={activeSrc}
-          title={session.title}
-          poster={session.poster ?? undefined}
-          qualityMap={session.all_stream_urls ?? {}}
-          defaultQuality={activeQ}
-          onQualityChange={(q) => setActiveQ(q)}
-        />
-      </div>
+      {hasStream && (
+        <div className="w-full sticky top-0 z-10">
+          <HlsPlayer
+            src={activeSrc}
+            title={session.title}
+            poster={session.poster ?? undefined}
+            qualityMap={session.all_stream_urls ?? {}}
+            defaultQuality={activeQ}
+            onQualityChange={(q) => setActiveQ(q)}
+          />
+        </div>
+      )}
+
+      {!hasStream && session.poster && (
+        <div className="w-full aspect-video bg-[#0d0d1a] relative overflow-hidden">
+          <img src={session.poster} alt={session.title} className="w-full h-full object-cover opacity-40" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
+            <Film className="w-10 h-10 text-white/20" />
+            <p className="text-white/30 text-xs">No stream available</p>
+          </div>
+        </div>
+      )}
 
       <div className="px-4 pt-4 space-y-4">
         <h1 className="text-white text-sm font-semibold leading-snug break-words">{session.title}</h1>

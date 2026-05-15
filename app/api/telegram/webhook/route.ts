@@ -497,25 +497,27 @@ export async function POST(req: Request) {
             const caption = buildTeraboxMessage(file)
 
             // Telegram inline keyboard supports two button types:
-            // { text, url }          — plain URL, opens browser
-            // { text, web_app: {url} } — opens mini app with start_param injected
+            // { text, url }             — plain URL, opens browser
+            // { text, web_app: { url } } — opens mini app with start_param injected
             type TgButton = { text: string; url?: string; web_app?: { url: string } }
             const keyboard: TgButton[][] = []
 
-            // ── Watch button via Telegram deep link ────────────────────────
-            // 1. Pick best m3u8 stream
             const streamUrl = getBestStreamUrl(file.fast_stream_url ?? {})
 
-            // ── Session ID — shared by both Watch and Download buttons ────────
+            // ── Always create a session so both Watch and Download work ────────
+            // Even if there is no stream URL we still need a session for the
+            // Download web_app button to resolve the download_url.
             let sessionId: string | null = null
+            const hasDownload = !!file.normal_dlink
+            const hasStream   = !!streamUrl
 
-            if (streamUrl) {
+            if (hasStream || hasDownload) {
               sessionId = generateSessionId()
               const { error: sessionErr } = await supabase
                 .from("video_sessions")
                 .insert({
                   id:               sessionId,
-                  stream_url:       streamUrl,
+                  stream_url:       streamUrl ?? "",
                   download_url:     file.normal_dlink || null,
                   title:            file.name,
                   poster:           file.thumbnail || null,
@@ -526,40 +528,36 @@ export async function POST(req: Request) {
                   channel_url:      teraUrl,
                   user_telegram_id: from.id,
                 })
-
               if (sessionErr) {
-                console.error("[v0] video session insert failed:", sessionErr.message)
-              } else {
-                // Use web_app button type so Telegram properly injects start_param.
-                // web_app_url must be the actual Vercel domain (not t.me link).
-                // Fallback: if web_app_url not set, use mini_app_url as plain url.
-                const webAppBase = config.web_app_url || config.mini_app_url
-                if (webAppBase) {
-                  const base = webAppBase.replace(/\/$/, "")
-                  const watchWebUrl = `${base}?startapp=${sessionId}`
+                console.error("[v0] session insert failed:", sessionErr.message)
+                sessionId = null   // fall back to plain URL buttons below
+              }
+            }
 
-                  if (config.web_app_url) {
-                    // web_app button — Telegram opens mini app and injects start_param
-                    keyboard.push([{ text: "Watch", web_app: { url: watchWebUrl } }])
-                  } else {
-                    // Fallback: plain URL (t.me deep link)
-                    keyboard.push([{ text: "Watch", url: watchWebUrl }])
-                  }
+            // ── Watch button — only if a stream URL exists ────────────────────
+            if (hasStream && sessionId) {
+              const webAppBase = config.web_app_url || config.mini_app_url
+              if (webAppBase) {
+                const base = webAppBase.replace(/\/watch\/?$/, "/watch").replace(/\/$/, "")
+                const watchUrl = base + "?startapp=" + sessionId
+                if (config.web_app_url) {
+                  keyboard.push([{ text: "Watch", web_app: { url: watchUrl } }])
+                } else {
+                  keyboard.push([{ text: "Watch", url: watchUrl }])
                 }
               }
             }
 
-            // Download button — web_app opens /download page inside mini app
-            // Falls back to direct URL if web_app_url not configured
-            if (file.normal_dlink) {
+            // ── Download button — always shown when download link exists ──────
+            if (hasDownload) {
               if (config.web_app_url && sessionId) {
-                // Reuse same sessionId — download page reads download_url from it
-                const downloadBase = config.web_app_url
+                const dlBase = config.web_app_url
                   .replace(/\/watch\/?$/, "/download")
                   .replace(/\/$/, "")
-                const dlWebUrl = `${downloadBase}?startapp=${sessionId}`
-                keyboard.push([{ text: "Download", web_app: { url: dlWebUrl } }])
+                const dlUrl = dlBase + "?startapp=" + sessionId
+                keyboard.push([{ text: "Download", web_app: { url: dlUrl } }])
               } else {
+                // Fallback: plain URL (works even without web_app_url configured)
                 keyboard.push([{ text: "Download", url: file.normal_dlink }])
               }
             }

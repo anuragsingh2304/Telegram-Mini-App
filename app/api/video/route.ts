@@ -51,18 +51,16 @@ export async function GET(req: NextRequest) {
 
   return Response.json({
     id:              data.id,
-    stream_url:      data.stream_url,
+    // stream_url may be empty string for download-only sessions
+    stream_url:      data.stream_url || null,
     download_url:    data.download_url ?? null,
     title:           data.title,
     poster:          data.poster ?? null,
     size:            data.size ?? null,
     duration:        data.duration ?? null,
     quality:         data.quality ?? null,
-    // Quality map — e.g. { "360p": "...", "480p": "...", "720p": "..." }
     all_stream_urls: (data.all_stream_urls as Record<string, string>) ?? {},
-    // Original Terabox share URL shown as "Open in Terabox"
     channel_url:     data.channel_url ?? null,
-    // Related videos from the same user
     related,
   })
 }
