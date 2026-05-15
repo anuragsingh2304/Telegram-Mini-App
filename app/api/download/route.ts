@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await supabase
     .from("video_sessions")
-    .select("id, title, download_url, stream_url, poster, size, duration, quality, expires_at")
+    .select("id, title, download_url, stream_url, poster, size, duration, quality, all_stream_urls, expires_at")
     .eq("id", id)
     .gt("expires_at", new Date().toISOString())
     .maybeSingle()
@@ -31,18 +31,19 @@ export async function GET(req: NextRequest) {
     return Response.json({ error: "Server error." }, { status: 500 })
   }
 
-  if (!data || !data.download_url) {
+  if (!data || (!data.download_url && !data.stream_url)) {
     return Response.json({ error: "Download unavailable or link expired." }, { status: 404 })
   }
 
   return Response.json({
-    id:           data.id,
-    title:        data.title,
-    download_url: data.download_url,
-    stream_url:   data.stream_url  || null,
-    poster:       data.poster      ?? null,
-    size:         data.size        ?? null,
-    duration:     data.duration    ?? null,
-    quality:      data.quality     ?? null,
+    id:              data.id,
+    title:           data.title,
+    download_url:    data.download_url    || null,
+    stream_url:      data.stream_url      || null,
+    all_stream_urls: (data.all_stream_urls as Record<string, string>) ?? {},
+    poster:          data.poster          ?? null,
+    size:            data.size            ?? null,
+    duration:        data.duration        ?? null,
+    quality:         data.quality         ?? null,
   })
 }

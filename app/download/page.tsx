@@ -1,18 +1,21 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { Download, AlertCircle, CheckCircle2, FileVideo, Clock, HardDrive } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { Download, AlertCircle, CheckCircle2, FileVideo, Clock, HardDrive, Play, X, ChevronDown } from "lucide-react"
 
 interface DownloadSession {
   id: string
   title: string
-  download_url: string
+  download_url: string | null
+  stream_url: string | null
+  all_stream_urls: Record<string, string>
   poster: string | null
   size: string | null
   duration: string | null
   quality: string | null
 }
 
+// ── Helpers ───────────────────────────────────────────────────────────────────
 function resolveSessionId(): string | null {
   const tg = window.Telegram?.WebApp
   if (tg?.initDataUnsafe?.start_param) return tg.initDataUnsafe.start_param
@@ -20,33 +23,38 @@ function resolveSessionId(): string | null {
   const fromSearch = p.get("startapp") ?? p.get("id")
   if (fromSearch) return fromSearch
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-  return (
-    hash.get("startapp") ??
-    hash.get("id") ??
-    hash.get("tgWebAppStartParam") ??
-    null
-  )
+  return hash.get("startapp") ?? hash.get("id") ?? hash.get("tgWebAppStartParam") ?? null
 }
 
+// Sort quality keys highest first: 1080p > 720p > 480p > 360p
+function sortQualities(keys: string[]): string[] {
+  return [...keys].sort((a, b) => {
+    const numA = parseInt(a) || 0
+    const numB = parseInt(b) || 0
+    return numB - numA
+  })
+}
+
+// ── Skeleton ──────────────────────────────────────────────────────────────────
 function DownloadSkeleton() {
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col">
-      {/* Thumbnail shimmer — full width, no padding */}
       <div className="w-full aspect-video bg-[#1a1a2e] animate-pulse" />
-      {/* Info block */}
-      <div className="px-4 pt-4 space-y-3">
-        <div className="h-4 bg-[#1a1a2e] rounded-lg animate-pulse w-4/5" />
-        <div className="h-3 bg-[#1a1a2e] rounded-lg animate-pulse w-2/5" />
+      <div className="px-2 pt-3 space-y-2.5">
+        <div className="h-4 bg-[#1a1a2e] rounded-md animate-pulse w-4/5" />
+        <div className="h-3 bg-[#1a1a2e] rounded-md animate-pulse w-1/3" />
       </div>
-      {/* Buttons */}
-      <div className="px-4 mt-auto pb-8 pt-6 space-y-3">
-        <div className="h-12 bg-[#1a1a2e] rounded-xl animate-pulse" />
-        <div className="h-11 bg-[#1a1a2e]/60 rounded-xl animate-pulse" />
+      <div className="px-2 mt-auto pb-8 pt-6">
+        <div className="grid grid-cols-2 gap-2">
+          <div className="h-12 bg-[#1a1a2e] rounded-xl animate-pulse" />
+          <div className="h-12 bg-[#1a1a2e]/60 rounded-xl animate-pulse" />
+        </div>
       </div>
     </div>
   )
 }
 
+// ── Error state ───────────────────────────────────────────────────────────────
 function DownloadError({ message }: { message: string }) {
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col items-center justify-center p-6 text-center gap-4">
@@ -54,7 +62,7 @@ function DownloadError({ message }: { message: string }) {
         <AlertCircle className="w-7 h-7 text-red-400" />
       </div>
       <div>
-        <h2 className="text-white font-semibold text-base mb-1">Download Unavailable</h2>
+        <h2 className="text-white font-semibold text-base mb-1">Unavailable</h2>
         <p className="text-white/40 text-sm leading-relaxed max-w-xs">{message}</p>
       </div>
       <button
@@ -67,11 +75,131 @@ function DownloadError({ message }: { message: string }) {
   )
 }
 
+// ── Quality Download Popup ────────────────────────────────────────────────────
+interface QualityPopupProps {
+  session: DownloadSession
+  onClose: () => void
+  onDownloaded: (q: string) => void
+  downloaded: Record<string, boolean>
+}
+
+function QualityPopup({ session, onClose, onDownloaded, downloaded }: QualityPopupProps) {
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const qualities = sortQualities(Object.keys(session.all_stream_urls))
+  // Also offer a "direct" entry if download_url exists
+  const hasDirectDl = !!session.download_url
+
+  function triggerDownload(url: string, label: string) {
+    const a = document.createElement("a")
+    a.href = url
+    a.download = `${session.title || "video"}_${label}`
+    a.target = "_blank"
+    a.rel = "noopener noreferrer"
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    onDownloaded(label)
+  }
+
+  return (
+    <div
+      ref={overlayRef}
+      className="fixed inset-0 z-50 flex items-end"
+      style={{ background: "rgba(0,0,0,0.7)" }}
+      onClick={(e) => { if (e.target === overlayRef.current) onClose() }}
+    >
+      <div className="w-full bg-[#13131f] rounded-t-2xl overflow-hidden">
+        {/* Handle bar */}
+        <div className="flex justify-center pt-3 pb-1">
+          <div className="w-10 h-1 rounded-full bg-white/10" />
+        </div>
+
+        {/* Title row */}
+        <div className="flex items-center justify-between px-4 pt-2 pb-3 border-b border-white/5">
+          <p className="text-white text-sm font-semibold">Select Quality</p>
+          <button
+            onClick={onClose}
+            className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center active:bg-white/10"
+          >
+            <X className="w-3.5 h-3.5 text-white/50" />
+          </button>
+        </div>
+
+        {/* Quality rows */}
+        <div className="px-4 py-3 space-y-2 pb-8">
+          {qualities.map((q) => {
+            const isDone = downloaded[q]
+            return (
+              <button
+                key={q}
+                onClick={() => triggerDownload(session.all_stream_urls[q], q)}
+                className={`
+                  flex items-center justify-between w-full px-4 py-3.5 rounded-xl transition-colors
+                  ${isDone
+                    ? "bg-green-500/10 border border-green-500/20"
+                    : "bg-white/5 border border-white/8 active:bg-white/10"}
+                `}
+              >
+                <div className="flex items-center gap-3">
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center ${isDone ? "bg-green-500/20" : "bg-violet-500/20"}`}>
+                    {isDone
+                      ? <CheckCircle2 className="w-4 h-4 text-green-400" />
+                      : <Download className="w-4 h-4 text-violet-400" />
+                    }
+                  </div>
+                  <div className="text-left">
+                    <p className={`text-sm font-semibold ${isDone ? "text-green-300" : "text-white"}`}>{q}</p>
+                    <p className="text-[10px] text-white/30">Stream quality</p>
+                  </div>
+                </div>
+                {isDone && <span className="text-[10px] text-green-400 font-medium">Downloaded</span>}
+              </button>
+            )
+          })}
+
+          {/* Direct download row — full file */}
+          {hasDirectDl && (
+            <button
+              onClick={() => triggerDownload(session.download_url!, "original")}
+              className={`
+                flex items-center justify-between w-full px-4 py-3.5 rounded-xl transition-colors
+                ${downloaded["original"]
+                  ? "bg-green-500/10 border border-green-500/20"
+                  : "bg-violet-600/10 border border-violet-500/20 active:bg-violet-600/20"}
+              `}
+            >
+              <div className="flex items-center gap-3">
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center ${downloaded["original"] ? "bg-green-500/20" : "bg-violet-500/30"}`}>
+                  {downloaded["original"]
+                    ? <CheckCircle2 className="w-4 h-4 text-green-400" />
+                    : <Download className="w-4 h-4 text-violet-300" />
+                  }
+                </div>
+                <div className="text-left">
+                  <p className={`text-sm font-semibold ${downloaded["original"] ? "text-green-300" : "text-violet-200"}`}>
+                    Original File
+                  </p>
+                  <p className="text-[10px] text-white/30">
+                    {session.quality ?? "Best quality"}{session.size ? ` · ${session.size}` : ""}
+                  </p>
+                </div>
+              </div>
+              {downloaded["original"] && <span className="text-[10px] text-green-400 font-medium">Downloaded</span>}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Main page ─────────────────────────────────────────────────────────────────
 export default function DownloadPage() {
-  const [session,   setSession]   = useState<DownloadSession | null>(null)
-  const [loading,   setLoading]   = useState(true)
-  const [error,     setError]     = useState<string | null>(null)
-  const [triggered, setTriggered] = useState(false)
+  const [session,    setSession]    = useState<DownloadSession | null>(null)
+  const [loading,    setLoading]    = useState(true)
+  const [error,      setError]      = useState<string | null>(null)
+  const [showPopup,  setShowPopup]  = useState(false)
+  const [downloaded, setDownloaded] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     const tryInit = () => {
@@ -106,19 +234,16 @@ export default function DownloadPage() {
     }
   }, [])
 
-  function startDownload() {
-    if (!session?.download_url) return
-    setTriggered(true)
-    // Create a hidden anchor and click it to trigger download
-    const a = document.createElement("a")
-    a.href = session.download_url
-    a.download = session.title || "video"
-    a.target = "_blank"
-    a.rel = "noopener noreferrer"
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
+  function openWatch() {
+    if (!session) return
+    const id = resolveSessionId()
+    if (!id) return
+    window.location.href = `/watch?startapp=${id}`
   }
+
+  const hasQualities = session && Object.keys(session.all_stream_urls ?? {}).length > 0
+  const hasStream    = !!session?.stream_url
+  const anyDownload  = session?.download_url || hasQualities
 
   if (loading) return <DownloadSkeleton />
   if (error || !session) return <DownloadError message={error ?? "Download unavailable."} />
@@ -126,83 +251,99 @@ export default function DownloadPage() {
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col overflow-x-hidden">
 
-      {/* Poster — full-width, no outer padding, no border-radius, bleeds edge to edge */}
-      <div className="w-full aspect-video bg-[#1a1a2e] flex items-center justify-center overflow-hidden relative">
+      {/* Poster — full-width, no padding, bleeds edge to edge */}
+      <div className="w-full aspect-video bg-[#1a1a2e] flex items-center justify-center overflow-hidden relative flex-shrink-0">
         {session.poster
           ? <img src={session.poster} alt={session.title} className="w-full h-full object-cover" />
           : <FileVideo className="w-12 h-12 text-white/10" />
         }
-        {/* Bottom fade so content transitions smoothly into dark bg */}
-        <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#0d0d1a] to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#0d0d1a] to-transparent" />
       </div>
 
-      {/* File info */}
-      <div className="px-4 pt-4 pb-2 space-y-2">
-        <h1 className="text-white text-sm font-semibold leading-snug break-words">
-          {session.title}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
+      {/* File info — px-2 only */}
+      <div className="px-2 pt-3 pb-2 space-y-2">
+        <h1 className="text-white text-sm font-semibold leading-snug break-words">{session.title}</h1>
+        <div className="flex flex-wrap items-center gap-1.5">
           {session.quality && (
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 font-medium">
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-violet-500/15 text-violet-300 font-medium border border-violet-500/20">
               {session.quality}
             </span>
           )}
           {session.duration && (
-            <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-white/40">
-              <Clock className="w-3 h-3" />
-              {session.duration}
+            <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-white/5 text-white/40">
+              <Clock className="w-2.5 h-2.5" />{session.duration}
             </span>
           )}
           {session.size && (
-            <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-white/40">
-              <HardDrive className="w-3 h-3" />
-              {session.size}
+            <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-white/5 text-white/40">
+              <HardDrive className="w-2.5 h-2.5" />{session.size}
             </span>
           )}
         </div>
       </div>
 
-      {/* Download button */}
-      <div className="px-4 pt-4 pb-8 space-y-3">
-        {!triggered ? (
-          <button
-            onClick={startDownload}
-            className="flex items-center justify-center gap-2 w-full py-3.5 rounded-xl bg-violet-600 active:bg-violet-700 text-white text-sm font-semibold shadow-lg shadow-violet-900/40 transition-colors"
-          >
-            <Download className="w-4 h-4" />
-            Download File
-          </button>
-        ) : (
-          <div className="flex flex-col items-center gap-3 py-6">
-            <div className="w-14 h-14 rounded-full bg-green-500/10 flex items-center justify-center">
-              <CheckCircle2 className="w-7 h-7 text-green-400" />
-            </div>
-            <p className="text-white/70 text-sm font-medium">Download started</p>
-            <p className="text-white/30 text-xs text-center max-w-xs">
-              Your file is downloading. Check your browser downloads or device notifications.
-            </p>
-            {/* Allow re-triggering in case browser blocked it */}
+      {/* Spacer pushes buttons to bottom */}
+      <div className="flex-1" />
+
+      {/* Action buttons — px-2, grid-cols-2 */}
+      <div className="px-2 pb-8 pt-4">
+        <div className="grid grid-cols-2 gap-2">
+          {/* Download button — opens quality popup */}
+          {anyDownload && (
             <button
-              onClick={startDownload}
-              className="flex items-center gap-2 text-xs text-violet-400 px-4 py-2 rounded-lg border border-violet-500/20 mt-1"
+              onClick={() => setShowPopup(true)}
+              className="flex items-center justify-center gap-2 py-3.5 rounded-xl bg-violet-600 active:bg-violet-700 text-white text-sm font-semibold shadow-lg shadow-violet-900/40 transition-colors"
             >
-              <Download className="w-3 h-3" />
-              Download again
+              <Download className="w-4 h-4" />
+              Download
+              <ChevronDown className="w-3.5 h-3.5 opacity-70" />
             </button>
+          )}
+
+          {/* Watch Online button — navigates to /watch */}
+          {hasStream && (
+            <button
+              onClick={openWatch}
+              className="flex items-center justify-center gap-2 py-3.5 rounded-xl bg-white/8 border border-white/10 text-white/80 text-sm font-semibold transition-colors active:bg-white/12"
+            >
+              <Play className="w-4 h-4 fill-white/80" />
+              Watch Online
+            </button>
+          )}
+
+          {/* If no stream, show a close button as the second col */}
+          {!hasStream && (
+            <button
+              onClick={() => window.Telegram?.WebApp?.close?.()}
+              className="flex items-center justify-center gap-2 py-3.5 rounded-xl bg-white/5 border border-white/10 text-white/40 text-sm font-medium transition-colors"
+            >
+              Close
+            </button>
+          )}
+        </div>
+
+        {/* Any already-downloaded indicator */}
+        {Object.keys(downloaded).length > 0 && (
+          <div className="flex items-center justify-center gap-1.5 mt-3">
+            <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />
+            <span className="text-[11px] text-green-400">
+              {Object.keys(downloaded).length} download{Object.keys(downloaded).length > 1 ? "s" : ""} started
+            </span>
           </div>
         )}
-
-        {/* Direct link fallback — in case browser blocks auto-download */}
-        <a
-          href={session.download_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-white/5 border border-white/10 text-white/50 text-sm transition-colors active:bg-white/10"
-        >
-          Open direct link
-        </a>
       </div>
 
+      {/* Quality popup */}
+      {showPopup && (
+        <QualityPopup
+          session={session}
+          onClose={() => setShowPopup(false)}
+          onDownloaded={(q) => {
+            setDownloaded((prev) => ({ ...prev, [q]: true }))
+          }}
+          downloaded={downloaded}
+        />
+      )}
     </div>
   )
 }
