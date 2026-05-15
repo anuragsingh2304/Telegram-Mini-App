@@ -17,10 +17,8 @@ import {
 } from "lucide-react"
 
 const AD_PROVIDERS = [
-  { key: "adsgram",  name: "AdsGram",  logo: "📣", docs: "https://adsgram.ai" },
-  { key: "onclicka", name: "OnClickA", logo: "🖱️", docs: "https://onclicka.com" },
   { key: "monetag",  name: "Monetag",  logo: "💰", docs: "https://monetag.com" },
-  { key: "richads",  name: "RichAds",  logo: "📊", docs: "https://richads.com" },
+  { key: "adsgram",  name: "AdsGram",  logo: "📣", docs: "https://adsgram.ai" },
 ]
 
 interface AdProvider {
@@ -389,59 +387,7 @@ export default function AdsSettingsPage() {
                   </div>
                 )}
 
-                {/* ── Other providers: generic fields ──────────────────────── */}
-                {!isMonetag && !isAdsgram && (
-                  <div className="space-y-2">
-                    <div className="space-y-1 mb-2">
-                      <SettingsRow label="Rewarded Ads">
-                        <ToggleSwitch
-                          checked={p.is_rewarded}
-                          onCheckedChange={(v) => updateProvider(meta.key, { is_rewarded: v })}
-                          size="sm"
-                          disabled={!p.is_enabled}
-                        />
-                      </SettingsRow>
-                      <SettingsRow label="Interstitial Ads">
-                        <ToggleSwitch
-                          checked={p.is_interstitial}
-                          onCheckedChange={(v) => updateProvider(meta.key, { is_interstitial: v })}
-                          size="sm"
-                          disabled={!p.is_enabled}
-                        />
-                      </SettingsRow>
-                    </div>
-                    <SettingsField label="Publisher ID">
-                      <input
-                        type="text"
-                        value={p.publisher_id}
-                        onChange={(e) => updateProvider(meta.key, { publisher_id: e.target.value })}
-                        placeholder="Enter publisher ID"
-                        disabled={!p.is_enabled}
-                        className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
-                      />
-                    </SettingsField>
-                    <SettingsField label="Zone ID">
-                      <input
-                        type="text"
-                        value={p.zone_id}
-                        onChange={(e) => updateProvider(meta.key, { zone_id: e.target.value })}
-                        placeholder="Enter zone ID"
-                        disabled={!p.is_enabled}
-                        className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
-                      />
-                    </SettingsField>
-                    <SettingsField label="Script URL">
-                      <input
-                        type="url"
-                        value={p.script_url}
-                        onChange={(e) => updateProvider(meta.key, { script_url: e.target.value })}
-                        placeholder="https://..."
-                        disabled={!p.is_enabled}
-                        className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
-                      />
-                    </SettingsField>
-                  </div>
-                )}
+
               </SettingsCard>            </motion.div>
           )
         })}
