@@ -8,7 +8,6 @@ function getSupabase() {
 }
 
 // ── GET /api/video?id=<session_id> ────────────────────────────────────────────
-// Called by the mini-app watch page after reading Telegram startParam.
 export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id")?.trim()
 
@@ -17,11 +16,13 @@ export async function GET(req: NextRequest) {
   }
 
   const supabase = getSupabase()
+
+  // ── 1. Fetch the requested session ──────────────────────────────────────────
   const { data, error } = await supabase
     .from("video_sessions")
-    .select("id, stream_url, download_url, title, poster, size, duration, quality, expires_at")
+    .select("id, stream_url, download_url, title, poster, size, duration, quality, all_stream_urls, channel_url, user_telegram_id, expires_at")
     .eq("id", id)
-    .gt("expires_at", new Date().toISOString())   // not expired
+    .gt("expires_at", new Date().toISOString())
     .maybeSingle()
 
   if (error) {
@@ -33,14 +34,35 @@ export async function GET(req: NextRequest) {
     return Response.json({ error: "Video unavailable or link expired." }, { status: 404 })
   }
 
+  // ── 2. Fetch related videos (same user, recent, non-expired, exclude self) ──
+  let related: object[] = []
+  if (data.user_telegram_id) {
+    const { data: relatedData } = await supabase
+      .from("video_sessions")
+      .select("id, title, poster, quality, duration, size")
+      .eq("user_telegram_id", data.user_telegram_id)
+      .gt("expires_at", new Date().toISOString())
+      .neq("id", id)
+      .order("created_at", { ascending: false })
+      .limit(10)
+
+    related = relatedData ?? []
+  }
+
   return Response.json({
-    id:           data.id,
-    stream_url:   data.stream_url,
-    download_url: data.download_url ?? null,
-    title:        data.title,
-    poster:       data.poster ?? null,
-    size:         data.size ?? null,
-    duration:     data.duration ?? null,
-    quality:      data.quality ?? null,
+    id:              data.id,
+    stream_url:      data.stream_url,
+    download_url:    data.download_url ?? null,
+    title:           data.title,
+    poster:          data.poster ?? null,
+    size:            data.size ?? null,
+    duration:        data.duration ?? null,
+    quality:         data.quality ?? null,
+    // Quality map — e.g. { "360p": "...", "480p": "...", "720p": "..." }
+    all_stream_urls: (data.all_stream_urls as Record<string, string>) ?? {},
+    // Original Terabox share URL shown as "Open in Terabox"
+    channel_url:     data.channel_url ?? null,
+    // Related videos from the same user
+    related,
   })
 }

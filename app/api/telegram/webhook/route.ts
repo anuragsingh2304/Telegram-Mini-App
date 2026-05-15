@@ -411,7 +411,7 @@ export async function POST(req: Request) {
 
     const newUser = await isNewUser(supabase, from.id)
 
-    // ── /start ──────────────────────────────────��─────────────────────────────
+    // ── /start ───────────────────────────���──────��─────────────────────────────
     if (text === "/start" || text.startsWith("/start ")) {
       const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
       const welcomeText = config.welcome
@@ -505,14 +505,18 @@ export async function POST(req: Request) {
               const { error: sessionErr } = await supabase
                 .from("video_sessions")
                 .insert({
-                  id:           sessionId,
-                  stream_url:   streamUrl,
-                  download_url: file.normal_dlink || null,
-                  title:        file.name,
-                  poster:       file.thumbnail || null,
-                  size:         file.size_formatted || null,
-                  duration:     file.duration || null,
-                  quality:      file.quality || null,
+                  id:               sessionId,
+                  stream_url:       streamUrl,
+                  download_url:     file.normal_dlink || null,
+                  title:            file.name,
+                  poster:           file.thumbnail || null,
+                  size:             file.size_formatted || null,
+                  duration:         file.duration || null,
+                  quality:          file.quality || null,
+                  // New fields
+                  all_stream_urls:  file.fast_stream_url ?? {},
+                  channel_url:      teraUrl,
+                  user_telegram_id: from.id,
                 })
 
               if (sessionErr) {
