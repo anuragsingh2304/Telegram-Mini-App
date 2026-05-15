@@ -4,6 +4,9 @@ import { useEffect, useState } from "react"
 import { HlsPlayer } from "@/components/hls-player"
 import { Download, AlertCircle, ArrowLeft, ExternalLink, Film, Clock, HardDrive } from "lucide-react"
 
+// Replace with your actual Monetag site ID from your Monetag dashboard
+const MONETAG_SITE_KEY = "YOUR_MONETAG_SITE_KEY"
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface RelatedVideo {
   id: string
@@ -29,13 +32,34 @@ interface VideoSession {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-// Pick best quality key from the map for initial playback
 function pickBestQuality(map: Record<string, string>): string {
-  const priority = ["1080p", "720p", "480p", "360p", "240p"]
-  for (const q of priority) {
+  for (const q of ["1080p", "720p", "480p", "360p", "240p"]) {
     if (map[q]) return q
   }
   return Object.keys(map)[0] ?? ""
+}
+
+function injectMonetag(key: string) {
+  // Monetag atOptions config must be set before the invoke script
+  const cfgScript = document.createElement("script")
+  cfgScript.type = "text/javascript"
+  const cfg = [
+    "var atOptions = {",
+    "  'key': '" + key + "',",
+    "  'format': 'iframe',",
+    "  'height': 90,",
+    "  'width': 728,",
+    "  'params': {}",
+    "};",
+  ].join("\n")
+  cfgScript.text = cfg
+  document.head.appendChild(cfgScript)
+
+  const invokeScript = document.createElement("script")
+  invokeScript.type = "text/javascript"
+  invokeScript.src = "//www.topcreativeformat.com/" + key + "/invoke.js"
+  invokeScript.async = true
+  document.head.appendChild(invokeScript)
 }
 
 // ── Skeleton ──────────────────────────────────────────────────────────────────
@@ -82,11 +106,7 @@ function WatchError({ message }: { message: string }) {
 // ── Related video card ────────────────────────────────────────────────────────
 function RelatedCard({ video, onPlay }: { video: RelatedVideo; onPlay: (id: string) => void }) {
   return (
-    <button
-      onClick={() => onPlay(video.id)}
-      className="flex gap-3 w-full text-left group"
-    >
-      {/* Thumbnail */}
+    <button onClick={() => onPlay(video.id)} className="flex gap-3 w-full text-left group">
       <div className="relative flex-shrink-0 w-28 aspect-video rounded-lg overflow-hidden bg-[#1a1a2e]">
         {video.poster
           ? <img src={video.poster} alt={video.title} className="w-full h-full object-cover" />
@@ -100,8 +120,6 @@ function RelatedCard({ video, onPlay }: { video: RelatedVideo; onPlay: (id: stri
           </span>
         )}
       </div>
-
-      {/* Info */}
       <div className="flex-1 min-w-0 py-0.5">
         <p className="text-white/90 text-xs font-medium leading-snug line-clamp-2 group-hover:text-violet-300 transition-colors">
           {video.title}
@@ -123,11 +141,12 @@ function RelatedCard({ video, onPlay }: { video: RelatedVideo; onPlay: (id: stri
 
 // ── Main watch page ───────────────────────────────────────────────────────────
 export default function WatchStreamPage() {
-  const [session,  setSession]  = useState<VideoSession | null>(null)
-  const [loading,  setLoading]  = useState(true)
-  const [error,    setError]    = useState<string | null>(null)
-  const [activeQ,  setActiveQ]  = useState("")
+  const [session, setSession] = useState<VideoSession | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error,   setError]   = useState<string | null>(null)
+  const [activeQ, setActiveQ] = useState("")
 
+  // Resolve session ID from all possible sources
   function resolveSessionId(): string | null {
     const tg = window.Telegram?.WebApp
     if (tg?.initDataUnsafe?.start_param) return tg.initDataUnsafe.start_param
@@ -140,38 +159,41 @@ export default function WatchStreamPage() {
     return null
   }
 
-  function loadSession(id: string) {
-    if (!/^[A-Za-z0-9_-]{6,16}$/.test(id)) {
+  function loadSession(sessionId: string) {
+    if (!/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
       setError("No valid video ID found. Send a Terabox link to the bot and tap Watch.")
       setLoading(false)
       return
     }
     setLoading(true)
     setError(null)
-    console.log("[v0] Loading session:", id)
-    fetch(`/api/video?id=${encodeURIComponent(id)}`)
+    fetch("/api/video?id=" + encodeURIComponent(sessionId))
       .then(async (res) => {
         const json = await res.json()
-        console.log("[v0] API response:", json)
         if (!res.ok || json.error) throw new Error(json.error ?? "Video unavailable or link expired.")
         const s = json as VideoSession
-        console.log("[v0] Session loaded, related count:", s.related?.length ?? 0)
         setSession(s)
-        // Set initial quality label
         const hasMap = s.all_stream_urls && Object.keys(s.all_stream_urls).length > 0
         setActiveQ(hasMap ? pickBestQuality(s.all_stream_urls) : (s.quality ?? ""))
       })
-      .catch((err: Error) => {
-        console.error("[v0] Session load error:", err)
-        setError(err.message)
-      })
+      .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false))
   }
 
   useEffect(() => {
+    // Init Telegram Mini App
     const tg = window.Telegram?.WebApp
-    if (tg) { tg.ready(); tg.expand() }
+    if (tg) {
+      tg.ready()
+      tg.expand()
+    }
 
+    // Inject Monetag ad immediately on mini app open
+    if (MONETAG_SITE_KEY && MONETAG_SITE_KEY !== "YOUR_MONETAG_SITE_KEY") {
+      injectMonetag(MONETAG_SITE_KEY)
+    }
+
+    // Load video session
     const id = resolveSessionId()
     if (!id) {
       setError("No valid video ID found. Send a Terabox link to the bot and tap Watch.")
@@ -179,6 +201,7 @@ export default function WatchStreamPage() {
       return
     }
     loadSession(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   if (loading) return <WatchSkeleton />
@@ -192,7 +215,7 @@ export default function WatchStreamPage() {
   return (
     <div className="min-h-screen bg-[#0d0d1a] flex flex-col overflow-x-hidden">
 
-      {/* ── Player ─────────────────────────────────────────────────────────── */}
+      {/* Player — sticky so it stays visible while scrolling */}
       <div className="w-full sticky top-0 z-10">
         <HlsPlayer
           src={activeSrc}
@@ -204,10 +227,8 @@ export default function WatchStreamPage() {
         />
       </div>
 
-      {/* ── Info section ───────────────────────────────────────────────────── */}
+      {/* Info */}
       <div className="px-4 pt-4 space-y-4">
-
-        {/* Title */}
         <h1 className="text-white text-sm font-semibold leading-snug break-words">
           {session.title}
         </h1>
@@ -221,19 +242,17 @@ export default function WatchStreamPage() {
           )}
           {session.duration && (
             <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-white/40">
-              <Clock className="w-3 h-3" />
-              {session.duration}
+              <Clock className="w-3 h-3" />{session.duration}
             </span>
           )}
           {session.size && (
             <span className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-white/40">
-              <HardDrive className="w-3 h-3" />
-              {session.size}
+              <HardDrive className="w-3 h-3" />{session.size}
             </span>
           )}
         </div>
 
-        {/* Quality selector pills (shown below player as alternative to in-player control) */}
+        {/* Quality pills */}
         {hasQualityMap && (
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[10px] text-white/30 uppercase tracking-widest">Quality</span>
@@ -243,11 +262,12 @@ export default function WatchStreamPage() {
                 <button
                   key={q}
                   onClick={() => setActiveQ(q)}
-                  className={`text-xs px-3 py-1 rounded-full border transition-colors ${
-                    activeQ === q
+                  className={
+                    "text-xs px-3 py-1 rounded-full border transition-colors " +
+                    (activeQ === q
                       ? "bg-violet-600 border-violet-500 text-white"
-                      : "border-white/10 text-white/50 hover:border-white/30"
-                  }`}
+                      : "border-white/10 text-white/50 hover:border-white/30")
+                  }
                 >
                   {q}
                 </button>
@@ -257,7 +277,6 @@ export default function WatchStreamPage() {
 
         {/* Action buttons */}
         <div className="space-y-2.5 pb-4">
-          {/* Download */}
           {session.download_url && (
             <a
               href={session.download_url}
@@ -269,8 +288,6 @@ export default function WatchStreamPage() {
               Download
             </a>
           )}
-
-          {/* Open original Terabox link */}
           {session.channel_url && (
             <a
               href={session.channel_url}
@@ -285,20 +302,14 @@ export default function WatchStreamPage() {
         </div>
       </div>
 
-      {/* ── Related videos ──────────────────────────────────────────────────── */}
+      {/* Related videos */}
       {session.related && session.related.length > 0 && (
         <div className="px-4 pb-8">
           <div className="h-px bg-white/5 mb-4" />
-          <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3">
-            Recent Videos
-          </h2>
+          <h2 className="text-white/50 text-xs uppercase tracking-widest mb-3">Recent Videos</h2>
           <div className="space-y-4">
             {session.related.map((v) => (
-              <RelatedCard
-                key={v.id}
-                video={v}
-                onPlay={(id) => loadSession(id)}
-              />
+              <RelatedCard key={v.id} video={v} onPlay={loadSession} />
             ))}
           </div>
         </div>

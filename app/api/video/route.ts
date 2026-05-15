@@ -37,8 +37,7 @@ export async function GET(req: NextRequest) {
   // ── 2. Fetch related videos (same user, recent, non-expired, exclude self) ──
   let related: object[] = []
   if (data.user_telegram_id) {
-    console.log("[v0] Fetching related videos for user:", data.user_telegram_id)
-    const { data: relatedData, error: relatedError } = await supabase
+    const { data: relatedData } = await supabase
       .from("video_sessions")
       .select("id, title, poster, quality, duration, size")
       .eq("user_telegram_id", data.user_telegram_id)
@@ -47,14 +46,7 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false })
       .limit(10)
 
-    if (relatedError) {
-      console.error("[v0] Related videos fetch error:", relatedError.message)
-    } else {
-      console.log("[v0] Related videos found:", relatedData?.length ?? 0)
-      related = relatedData ?? []
-    }
-  } else {
-    console.log("[v0] No user_telegram_id on this session, skipping related videos")
+    related = relatedData ?? []
   }
 
   return Response.json({

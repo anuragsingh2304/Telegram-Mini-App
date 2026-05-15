@@ -411,7 +411,7 @@ export async function POST(req: Request) {
 
     const newUser = await isNewUser(supabase, from.id)
 
-    // ── /start ───────────────────────────�����──────��─────────────────────────────
+    // ── /start ───────────────────────────�������──────��─────────────────────────────
     if (text === "/start" || text.startsWith("/start ")) {
       const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
       const welcomeText = config.welcome
@@ -500,9 +500,7 @@ export async function POST(req: Request) {
             const streamUrl = getBestStreamUrl(file.fast_stream_url ?? {})
 
             if (streamUrl) {
-              // 2. Store session in DB — only the short ID travels in the link
               const sessionId = generateSessionId()
-              console.log("[v0] Creating session:", sessionId, "for user:", from.id, "file:", file.name)
               const { error: sessionErr } = await supabase
                 .from("video_sessions")
                 .insert({
@@ -514,7 +512,6 @@ export async function POST(req: Request) {
                   size:             file.size_formatted || null,
                   duration:         file.duration || null,
                   quality:          file.quality || null,
-                  // New fields
                   all_stream_urls:  file.fast_stream_url ?? {},
                   channel_url:      teraUrl,
                   user_telegram_id: from.id,
@@ -523,10 +520,6 @@ export async function POST(req: Request) {
               if (sessionErr) {
                 console.error("[v0] video session insert failed:", sessionErr.message)
               } else {
-                console.log("[v0] session saved successfully:", sessionId)
-                // 3. Build proper Telegram Mini App deep link
-                // Format: https://t.me/<bot_username>/<app_slug>?startapp=<id>
-                // mini_app_url is stored as "https://t.me/BotName/watch"
                 const watchLink = `${config.mini_app_url.replace(/\/$/, "")}?startapp=${sessionId}`
                 keyboard.push([{ text: "Watch", url: watchLink }])
               }
