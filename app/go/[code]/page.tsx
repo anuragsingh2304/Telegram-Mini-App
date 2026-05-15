@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { motion } from "framer-motion"
-import { useParams } from "next/navigation"
+import { useParams, useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { useAds } from "@/hooks/use-ads"
 import { AdGate } from "@/components/ad-gate"
@@ -16,6 +16,29 @@ interface LinkData {
   description: string | null
   button_text: string
   is_active: boolean
+}
+
+// Resolve the short code from multiple sources (path param, query param, Telegram WebApp)
+function resolveShortCode(pathCode: string | undefined): string | null {
+  // Source 1: Path parameter /go/[code]
+  if (pathCode) return pathCode
+  
+  // Source 2: Telegram WebApp SDK (for mini app URL with startapp)
+  if (typeof window !== "undefined") {
+    const tg = (window as unknown as { Telegram?: { WebApp?: { initDataUnsafe?: { start_param?: string } } } }).Telegram?.WebApp
+    if (tg?.initDataUnsafe?.start_param) return tg.initDataUnsafe.start_param
+    
+    // Source 3: URL search params ?startapp= or ?code=
+    const p = new URLSearchParams(window.location.search)
+    const fromSearch = p.get("startapp") ?? p.get("code")
+    if (fromSearch) return fromSearch
+    
+    // Source 4: URL hash #startapp= or #tgWebAppStartParam=
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
+    return hash.get("startapp") ?? hash.get("code") ?? hash.get("tgWebAppStartParam") ?? null
+  }
+  
+  return null
 }
 
 function RedirectSkeleton() {
@@ -46,7 +69,10 @@ function RedirectError({ message }: { message: string }) {
 
 export default function RedirectPage() {
   const params = useParams()
-  const code = params.code as string
+  const searchParams = useSearchParams()
+  const pathCode = params.code as string | undefined
+  
+  const [code, setCode] = useState<string | null>(null)
 
   const [linkData, setLinkData] = useState<LinkData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -56,10 +82,18 @@ export default function RedirectPage() {
   const { adsChecked, showGate, sdkReady, adReady, fireAd } = useAds()
   const supabase = createClient()
 
+  // Resolve code on mount
+  useEffect(() => {
+    const resolved = resolveShortCode(pathCode)
+    setCode(resolved)
+  }, [pathCode, searchParams])
+
   // Fetch link data
   useEffect(() => {
     async function fetchLink() {
       if (!code) {
+        // Still resolving or no code found
+        if (code === null) return // Wait for resolution
         setError("Invalid link")
         setLoading(false)
         return

@@ -424,8 +424,50 @@ export async function POST(req: Request) {
 
     const newUser = await isNewUser(supabase, from.id)
 
-    // ── /start ───────────────────────────���������──────��─────────────────────────────
+    // ── /start ─────────────────────────────────────────────────────────────────
     if (text === "/start" || text.startsWith("/start ")) {
+      // Check for link shortener parameter: /start link_SHORTCODE
+      const startParam = text.split(" ")[1] || ""
+      
+      if (startParam.startsWith("link_")) {
+        const shortCode = startParam.replace("link_", "")
+        
+        // Fetch link data from database
+        const { data: linkData } = await supabase
+          .from("shortened_links")
+          .select("id, short_code, bot_message, bot_button_text, is_active")
+          .eq("short_code", shortCode)
+          .eq("is_active", true)
+          .single()
+        
+        if (linkData) {
+          // Increment bot clicks
+          await supabase.rpc("increment_bot_clicks", { link_id: linkData.id })
+          
+          // Get the web app URL for the mini app button
+          let webAppUrl = config.web_app_url || config.mini_app_url
+          if (webAppUrl) {
+            const origin = webAppUrl.replace(/\/watch\/?$/, "").replace(/\/$/, "")
+            webAppUrl = origin + "/go/" + shortCode
+          }
+          
+          // Send custom message with inline web_app button
+          const keyboard = webAppUrl ? {
+            inline_keyboard: [[{
+              text: linkData.bot_button_text || "Watch Video",
+              web_app: { url: webAppUrl }
+            }]]
+          } : undefined
+          
+          await sendMessage(config.token, chatId, linkData.bot_message || "Click the button below to continue", {
+            reply_markup: keyboard
+          })
+          
+          return Response.json({ ok: true })
+        }
+        // If link not found, continue to normal welcome
+      }
+      
       const name = [from.first_name, from.last_name].filter(Boolean).join(" ")
       const welcomeText = config.welcome
         .replace(/\{name\}/gi, name)
