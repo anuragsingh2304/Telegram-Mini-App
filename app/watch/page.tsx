@@ -8,8 +8,7 @@
 import { useEffect, useState } from "react"
 import { HlsPlayer } from "@/components/hls-player"
 import { AlertCircle, ArrowLeft, Film, Clock, HardDrive } from "lucide-react"
-
-const MONETAG_SITE_KEY = "YOUR_MONETAG_SITE_KEY"
+import { useAds } from "@/hooks/use-ads"
 
 interface RelatedVideo {
   id: string
@@ -39,29 +38,6 @@ function pickBestQuality(map: Record<string, string>): string {
     if (map[q]) return q
   }
   return Object.keys(map)[0] ?? ""
-}
-
-function injectMonetag(key: string) {
-  if (document.querySelector("script[data-monetag]")) return
-  const cfg = document.createElement("script")
-  cfg.type = "text/javascript"
-  cfg.setAttribute("data-monetag", "1")
-  cfg.text = [
-    "var atOptions = {",
-    "  'key': '" + key + "',",
-    "  'format': 'iframe',",
-    "  'height': 90,",
-    "  'width': 728,",
-    "  'params': {}",
-    "};",
-  ].join("\n")
-  document.head.appendChild(cfg)
-
-  const inv = document.createElement("script")
-  inv.type = "text/javascript"
-  inv.src = "//www.topcreativeformat.com/" + key + "/invoke.js"
-  inv.async = true
-  document.head.appendChild(inv)
 }
 
 function resolveSessionId(): string | null {
@@ -158,6 +134,9 @@ export default function WatchPage() {
   const [error,   setError]   = useState<string | null>(null)
   const [activeQ, setActiveQ] = useState("")
 
+  // Fire Monetag ads on mini app open — formats controlled via Admin > Ads Settings
+  useAds()
+
   function loadSession(sessionId: string) {
     if (!/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
       setError("No valid video ID. Send a Terabox link to the bot and tap Watch.")
@@ -181,21 +160,13 @@ export default function WatchPage() {
 
   useEffect(() => {
     // ── 1. Expand the WebView immediately ─────────────────────────────────────
-    // SDK may already be loaded (onLoad fired) or will fire shortly.
     const tryInit = () => {
       const tg = window.Telegram?.WebApp
       if (tg) { tg.ready(); tg.expand() }
     }
     tryInit()
 
-    // ── 2. Inject Monetag ─────────────────────────────────────────────────────
-    if (MONETAG_SITE_KEY && MONETAG_SITE_KEY !== "YOUR_MONETAG_SITE_KEY") {
-      injectMonetag(MONETAG_SITE_KEY)
-    }
-
-    // ── 3. Resolve session ID — try immediately, then retry after 400ms ───────
-    // The 400ms retry handles the race where the Telegram SDK loads slightly
-    // after React mounts and start_param isn't available on first read.
+    // ── 2. Resolve session ID — try immediately, then retry after 400ms ───────
     function attemptLoad() {
       const id = resolveSessionId()
       if (id) {

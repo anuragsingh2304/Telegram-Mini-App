@@ -32,6 +32,11 @@ interface AdProvider {
   publisher_id: string
   zone_id: string
   script_url: string
+  // Monetag-specific format toggles
+  monetag_zone_id: string
+  monetag_rewarded_interstitial: boolean
+  monetag_rewarded_popup: boolean
+  monetag_in_app_interstitial: boolean
 }
 
 const defaultProvider = (provider: string): AdProvider => ({
@@ -42,6 +47,10 @@ const defaultProvider = (provider: string): AdProvider => ({
   publisher_id: "",
   zone_id: "",
   script_url: "",
+  monetag_zone_id: "",
+  monetag_rewarded_interstitial: false,
+  monetag_rewarded_popup: false,
+  monetag_in_app_interstitial: false,
 })
 
 export default function AdsSettingsPage() {
@@ -100,6 +109,10 @@ export default function AdsSettingsPage() {
         publisher_id: p.publisher_id,
         zone_id: p.zone_id,
         script_url: p.script_url,
+        monetag_zone_id: p.monetag_zone_id,
+        monetag_rewarded_interstitial: p.monetag_rewarded_interstitial,
+        monetag_rewarded_popup: p.monetag_rewarded_popup,
+        monetag_in_app_interstitial: p.monetag_in_app_interstitial,
         user_id: user.id,
       }
 
@@ -165,6 +178,7 @@ export default function AdsSettingsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {AD_PROVIDERS.map((meta, index) => {
           const p = providers.find((x) => x.provider === meta.key) ?? defaultProvider(meta.key)
+          const isMonetag = meta.key === "monetag"
           return (
             <motion.div
               key={meta.key}
@@ -177,7 +191,7 @@ export default function AdsSettingsPage() {
                 icon={<span className="text-lg leading-none">{meta.logo}</span>}
                 className="h-full"
               >
-                {/* Status */}
+                {/* Status row */}
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-1.5">
                     {p.is_enabled ? (
@@ -202,7 +216,7 @@ export default function AdsSettingsPage() {
                   </a>
                 </div>
 
-                {/* Toggles */}
+                {/* Enable toggle — always shown */}
                 <div className="space-y-1 mb-3">
                   <SettingsRow label="Enable Provider">
                     <ToggleSwitch
@@ -211,57 +225,121 @@ export default function AdsSettingsPage() {
                       size="sm"
                     />
                   </SettingsRow>
-                  <SettingsRow label="Rewarded Ads">
-                    <ToggleSwitch
-                      checked={p.is_rewarded}
-                      onCheckedChange={(v) => updateProvider(meta.key, { is_rewarded: v })}
-                      size="sm"
-                      disabled={!p.is_enabled}
-                    />
-                  </SettingsRow>
-                  <SettingsRow label="Interstitial Ads">
-                    <ToggleSwitch
-                      checked={p.is_interstitial}
-                      onCheckedChange={(v) => updateProvider(meta.key, { is_interstitial: v })}
-                      size="sm"
-                      disabled={!p.is_enabled}
-                    />
-                  </SettingsRow>
                 </div>
 
-                {/* Fields */}
-                <div className="space-y-2">
-                  <SettingsField label="Publisher ID">
-                    <input
-                      type="text"
-                      value={p.publisher_id}
-                      onChange={(e) => updateProvider(meta.key, { publisher_id: e.target.value })}
-                      placeholder="Enter publisher ID"
-                      disabled={!p.is_enabled}
-                      className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
-                    />
-                  </SettingsField>
-                  <SettingsField label="Zone ID">
-                    <input
-                      type="text"
-                      value={p.zone_id}
-                      onChange={(e) => updateProvider(meta.key, { zone_id: e.target.value })}
-                      placeholder="Enter zone ID"
-                      disabled={!p.is_enabled}
-                      className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
-                    />
-                  </SettingsField>
-                  <SettingsField label="Script URL">
-                    <input
-                      type="url"
-                      value={p.script_url}
-                      onChange={(e) => updateProvider(meta.key, { script_url: e.target.value })}
-                      placeholder="https://..."
-                      disabled={!p.is_enabled}
-                      className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
-                    />
-                  </SettingsField>
-                </div>
+                {/* ── Monetag: zone ID + 3 format toggles ──────────────────── */}
+                {isMonetag && (
+                  <div className="space-y-3">
+                    <SettingsField label="Zone ID">
+                      <input
+                        type="text"
+                        value={p.monetag_zone_id}
+                        onChange={(e) => updateProvider(meta.key, { monetag_zone_id: e.target.value })}
+                        placeholder="e.g. 11001881"
+                        disabled={!p.is_enabled}
+                        className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50 font-mono"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">
+                        From your Monetag dashboard — same as <span className="text-primary font-mono">data-zone</span> value
+                      </p>
+                    </SettingsField>
+
+                    <div className="p-2 rounded-sm bg-primary/5 border border-primary/20 space-y-1.5">
+                      <p className="text-[10px] text-primary font-semibold uppercase tracking-wide mb-2">Ad Formats</p>
+
+                      <SettingsRow label="Rewarded Interstitial">
+                        <ToggleSwitch
+                          checked={p.monetag_rewarded_interstitial}
+                          onCheckedChange={(v) => updateProvider(meta.key, { monetag_rewarded_interstitial: v })}
+                          size="sm"
+                          disabled={!p.is_enabled || !p.monetag_zone_id}
+                        />
+                      </SettingsRow>
+
+                      <SettingsRow label="Rewarded Popup">
+                        <ToggleSwitch
+                          checked={p.monetag_rewarded_popup}
+                          onCheckedChange={(v) => updateProvider(meta.key, { monetag_rewarded_popup: v })}
+                          size="sm"
+                          disabled={!p.is_enabled || !p.monetag_zone_id}
+                        />
+                      </SettingsRow>
+
+                      <SettingsRow label="In-App Interstitial">
+                        <ToggleSwitch
+                          checked={p.monetag_in_app_interstitial}
+                          onCheckedChange={(v) => updateProvider(meta.key, { monetag_in_app_interstitial: v })}
+                          size="sm"
+                          disabled={!p.is_enabled || !p.monetag_zone_id}
+                        />
+                      </SettingsRow>
+                    </div>
+
+                    {/* SDK tag preview */}
+                    {p.monetag_zone_id && (
+                      <div className="p-2 rounded-sm bg-muted/30 border border-border/30">
+                        <p className="text-[10px] text-muted-foreground font-medium mb-1">SDK Tag (auto-injected)</p>
+                        <code className="text-[9px] text-primary/70 break-all leading-relaxed">
+                          {`<script src="//libtl.com/sdk.js" data-zone="${p.monetag_zone_id}" data-sdk="show_${p.monetag_zone_id}"></script>`}
+                        </code>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ── Other providers: generic fields ──────────────────────── */}
+                {!isMonetag && (
+                  <div className="space-y-2">
+                    <div className="space-y-1 mb-2">
+                      <SettingsRow label="Rewarded Ads">
+                        <ToggleSwitch
+                          checked={p.is_rewarded}
+                          onCheckedChange={(v) => updateProvider(meta.key, { is_rewarded: v })}
+                          size="sm"
+                          disabled={!p.is_enabled}
+                        />
+                      </SettingsRow>
+                      <SettingsRow label="Interstitial Ads">
+                        <ToggleSwitch
+                          checked={p.is_interstitial}
+                          onCheckedChange={(v) => updateProvider(meta.key, { is_interstitial: v })}
+                          size="sm"
+                          disabled={!p.is_enabled}
+                        />
+                      </SettingsRow>
+                    </div>
+                    <SettingsField label="Publisher ID">
+                      <input
+                        type="text"
+                        value={p.publisher_id}
+                        onChange={(e) => updateProvider(meta.key, { publisher_id: e.target.value })}
+                        placeholder="Enter publisher ID"
+                        disabled={!p.is_enabled}
+                        className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
+                      />
+                    </SettingsField>
+                    <SettingsField label="Zone ID">
+                      <input
+                        type="text"
+                        value={p.zone_id}
+                        onChange={(e) => updateProvider(meta.key, { zone_id: e.target.value })}
+                        placeholder="Enter zone ID"
+                        disabled={!p.is_enabled}
+                        className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
+                      />
+                    </SettingsField>
+                    <SettingsField label="Script URL">
+                      <input
+                        type="url"
+                        value={p.script_url}
+                        onChange={(e) => updateProvider(meta.key, { script_url: e.target.value })}
+                        placeholder="https://..."
+                        disabled={!p.is_enabled}
+                        className="w-full h-7 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground disabled:opacity-50"
+                      />
+                    </SettingsField>
+                  </div>
+                )}
               </SettingsCard>
             </motion.div>
           )

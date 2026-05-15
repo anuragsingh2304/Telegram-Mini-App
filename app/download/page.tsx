@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { Download, AlertCircle, CheckCircle2, FileVideo, Clock, HardDrive, Play, X, ChevronDown } from "lucide-react"
+import { useAds } from "@/hooks/use-ads"
 
 interface DownloadSession {
   id: string
@@ -200,6 +201,9 @@ export default function DownloadPage() {
   const [error,      setError]      = useState<string | null>(null)
   const [showPopup,  setShowPopup]  = useState(false)
   const [downloaded, setDownloaded] = useState<Record<string, boolean>>({})
+
+  // Fire Monetag ads on mini app open — formats controlled via Admin > Ads Settings
+  useAds())
 
   useEffect(() => {
     const tryInit = () => {
