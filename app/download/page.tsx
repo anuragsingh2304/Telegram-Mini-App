@@ -203,7 +203,7 @@ export default function DownloadPage() {
   const [downloaded, setDownloaded] = useState<Record<string, boolean>>({})
 
   // Fire Monetag ads on mini app open — formats controlled via Admin > Ads Settings
-  useAds())
+  useAds()
 
   useEffect(() => {
     const tryInit = () => {
