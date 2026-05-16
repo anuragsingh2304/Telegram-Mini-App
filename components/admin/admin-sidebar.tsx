@@ -12,7 +12,6 @@ import {
   Users,
   Megaphone,
   Bot,
-  BarChart3,
   Clapperboard,
   Palette,
   LogOut,
@@ -25,20 +24,19 @@ import {
 } from "lucide-react"
 
 const menuItems = [
-  { icon: LayoutDashboard, label: "Dashboard", href: "/admin" },
-  { icon: Video,          label: "Videos",           href: "/admin/videos" },
-  { icon: Clapperboard,   label: "Converted Videos", href: "/admin/converted-videos" },
-  { icon: Upload,         label: "Upload",            href: "/admin/upload" },
-  { icon: Users, label: "Channels", href: "/admin/channels" },
-  { icon: Send, label: "Broadcast", href: "/admin/broadcast" },
-  { icon: UserPlus, label: "Sponsor", href: "/admin/sponsor" },
-  { icon: Link2, label: "Link Shortener", href: "/admin/links" },
-  { icon: Megaphone, label: "Ads Settings", href: "/admin/ads" },
-  { icon: Bot, label: "Bot Settings", href: "/admin/bot" },
-  { icon: Users, label: "Telegram Users", href: "/admin/telegram-users" },
-  { icon: BarChart3, label: "Analytics", href: "/admin/analytics" },
-  { icon: Settings, label: "Settings", href: "/admin/settings" },
-  { icon: Palette, label: "Themes", href: "/admin/themes" },
+  { icon: LayoutDashboard, label: "Dashboard",        href: "/admin" },
+  { icon: Video,           label: "Videos",           href: "/admin/videos" },
+  { icon: Clapperboard,    label: "Converted Videos", href: "/admin/converted-videos" },
+  { icon: Upload,          label: "Upload",           href: "/admin/upload" },
+  { icon: Users,           label: "Channels",         href: "/admin/channels" },
+  { icon: Send,            label: "Broadcast",        href: "/admin/broadcast" },
+  { icon: UserPlus,        label: "Sponsor",          href: "/admin/sponsor" },
+  { icon: Link2,           label: "Link Shortener",   href: "/admin/links" },
+  { icon: Megaphone,       label: "Ads Settings",     href: "/admin/ads" },
+  { icon: Bot,             label: "Bot Settings",     href: "/admin/bot" },
+  { icon: Users,           label: "Telegram Users",   href: "/admin/telegram-users" },
+  { icon: Settings,        label: "Settings",         href: "/admin/settings" },
+  { icon: Palette,         label: "Themes",           href: "/admin/themes" },
 ]
 
 interface AdminSidebarProps {
@@ -88,14 +86,14 @@ export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCol
       </div>
 
       {/* Menu */}
-      <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
+      <nav className="flex-1 p-2 flex flex-col gap-y-0.5 overflow-y-auto">
         {menuItems.map((item) => {
           const isActive = pathname === item.href
           return (
             <Link key={item.href} href={item.href} onClick={onClose}>
               <motion.div
                 className={cn(
-                  "flex items-center gap-2 px-2 py-1.5 rounded-sm transition-colors relative",
+                  "flex items-center gap-2 px-2 py-[5px] rounded-sm transition-colors relative",
                   isActive
                     ? "bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-accent hover:text-foreground",
@@ -111,9 +109,9 @@ export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCol
                     transition={{ type: "spring", stiffness: 500, damping: 30 }}
                   />
                 )}
-                <item.icon className={cn("w-4 h-4 relative z-10", isActive && "text-primary")} />
+                <item.icon className={cn("w-[15px] h-[15px] shrink-0 relative z-10", isActive && "text-primary")} />
                 {!isCollapsed && (
-                  <span className="text-xs font-medium relative z-10">{item.label}</span>
+                  <span className="text-[11px] font-medium leading-none relative z-10 truncate">{item.label}</span>
                 )}
                 {isActive && !isCollapsed && (
                   <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-primary rounded-full" />
