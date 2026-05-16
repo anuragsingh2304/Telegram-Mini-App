@@ -80,3 +80,13 @@ export async function DELETE(req: NextRequest) {
   await supabase.from("video_sessions").delete().in("id", ids)
   return NextResponse.json({ ok: true })
 }
+
+export async function PATCH(req: NextRequest) {
+  const supabase = await createClient()
+  const id = req.nextUrl.searchParams.get("id")
+  if (!id) return NextResponse.json({ ok: false, error: "Missing id" }, { status: 400 })
+  const body = await req.json()
+  const { error } = await supabase.from("video_sessions").update(body).eq("id", id)
+  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
+  return NextResponse.json({ ok: true })
+}
