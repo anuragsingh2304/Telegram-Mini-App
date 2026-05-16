@@ -27,7 +27,12 @@ export async function GET(req: NextRequest) {
 
   const { data: allStats } = await supabase
     .from("video_sessions")
-    .select("id, expires_at, created_at, user_telegram_id")
+    .select("id, expires_at, created_at, user_telegram_id, views")
+
+  // Also include archived stats from deleted sessions for total_views
+  const { data: archivedStats } = await supabase
+    .from("video_stats")
+    .select("views")
 
   const stats = {
     total:         allStats?.length ?? 0,
@@ -35,6 +40,8 @@ export async function GET(req: NextRequest) {
     expired:       allStats?.filter(s => new Date(s.expires_at) <= new Date()).length ?? 0,
     today_created: allStats?.filter(s => s.created_at >= todayIso).length ?? 0,
     unique_users:  new Set(allStats?.map(s => s.user_telegram_id).filter(Boolean)).size ?? 0,
+    total_views:   (allStats?.reduce((sum, s) => sum + ((s as { views?: number }).views ?? 0), 0) ?? 0) +
+                   (archivedStats?.reduce((sum, s) => sum + ((s as { views?: number }).views ?? 0), 0) ?? 0),
   }
 
   // ── Base query ─────────────────────────────────────────────────────────────
