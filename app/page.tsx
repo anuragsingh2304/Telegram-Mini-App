@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { HlsPlayer } from "@/components/hls-player"
+import { TicTacToe } from "@/components/tic-tac-toe"
 import { AlertCircle, ArrowLeft, Film, Clock, HardDrive, ExternalLink, Loader2, Download, CheckCircle2, FileVideo, Play, X, ChevronDown } from "lucide-react"
 import { useAds } from "@/hooks/use-ads"
 import { AdGate } from "@/components/ad-gate"
@@ -332,7 +333,8 @@ export default function HomePage() {
       const timer = setTimeout(() => {
         tryInit()
         if (!attempt()) {
-          setError("No content ID found. Please tap Watch from the bot message.")
+          // No start_param — visitor opened the URL directly, show the game
+          setMode("loading")
           setLoading(false)
         }
       }, 400)
@@ -361,6 +363,10 @@ export default function HomePage() {
 
   // ── Loading / ads ───────────────────────────────────────────────────────────
   if (loading || !adsChecked) return <AppSkeleton />
+
+  // ── No start_param — show Tic Tac Toe game ──────────────────────────────────
+  if (!error && mode === "loading") return <TicTacToe />
+
   if (showGate && !adReady) return <AdGate sdkReady={sdkReady} pageType="watch" onAdDone={fireAd} />
 
   // ── Link shortener page ─────────────────────────────────────────────────────
