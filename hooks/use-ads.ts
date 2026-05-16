@@ -205,6 +205,13 @@ export function useAds(): {
     } finally {
       setShowGate(false)
       setAdReady(true)
+      // Record impression via server route — sendBeacon survives page navigation
+      const sent = navigator.sendBeacon
+        ? navigator.sendBeacon("/api/ads/impression", new Blob(["{}"], { type: "application/json" }))
+        : false
+      if (!sent) {
+        fetch("/api/ads/impression", { method: "POST", keepalive: true }).catch(() => {})
+      }
     }
   }, [provider])
 

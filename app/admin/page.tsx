@@ -5,8 +5,8 @@ import { useEffect, useState, useCallback } from "react"
 import {
   Eye, Users, Link2, DollarSign, TrendingUp,
   RefreshCw, ArrowUpRight, CalendarDays, Zap,
-  Bot, Smartphone, MousePointer, Film,
-  UserPlus, Activity
+  Bot, MousePointer, Film,
+  UserPlus, Activity, Tv2,
 } from "lucide-react"
 import {
   AreaChart, Area, LineChart, Line, BarChart, Bar,
@@ -31,6 +31,8 @@ interface DashStats {
   totalRevenue: number
   todayRevenue: number
   cpmRate: number
+  totalAds: number
+  todayAds: number
 }
 
 interface GraphPoint {
@@ -260,10 +262,10 @@ export default function AdminDashboard() {
       {/* ── Secondary stat row ─────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
         {[
-          { label: "Today Bot Views",    val: fmtNum(s.todayBotViews),    icon: Bot,          accent: "text-cyan-400" },
-          { label: "Today Link Views",   val: fmtNum(s.todayLinkViews),   icon: MousePointer, accent: "text-indigo-400" },
-          { label: "Today Video Views",  val: fmtNum(s.todayVideoViews),  icon: Film,         accent: "text-orange-400" },
-          { label: "New Users Today",    val: fmtNum(s.newUsersToday),    icon: UserPlus,     accent: "text-pink-400" },
+          { label: "Total Ads",      val: fmtNum(s.totalAds),      icon: Tv2,      accent: "text-violet-400" },
+          { label: "Today Ads",      val: fmtNum(s.todayAds),      icon: Zap,      accent: "text-amber-400"  },
+          { label: "Today Videos",   val: fmtNum(s.todayVideoViews), icon: Film,   accent: "text-orange-400" },
+          { label: "New Users Today",val: fmtNum(s.newUsersToday),  icon: UserPlus, accent: "text-pink-400"  },
         ].map(({ label, val, icon: Icon, accent }, i) => (
           <motion.div
             key={label}

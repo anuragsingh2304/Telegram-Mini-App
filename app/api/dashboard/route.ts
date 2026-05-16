@@ -20,6 +20,8 @@ export async function GET() {
     cpmRes,
     topLinksRes,
     recentUsersRes,
+    adImpressionsRes,
+    todayAdImpressionsRes,
   ] = await Promise.all([
     // Total telegram users
     supabase.from("telegram_users").select("id", { count: "exact", head: true }),
@@ -76,6 +78,16 @@ export async function GET() {
       .select("telegram_id, first_name, last_name, username, created_at, daily_views")
       .order("created_at", { ascending: false })
       .limit(8),
+
+    // Total ad impressions (all time)
+    supabase.from("ad_impressions").select("count"),
+
+    // Today ad impressions
+    supabase
+      .from("ad_impressions")
+      .select("count")
+      .eq("view_date", today)
+      .maybeSingle(),
   ])
 
   const cpmRate: number = cpmRes.data?.cpm_rate ?? 1.0
@@ -109,6 +121,10 @@ export async function GET() {
   // Revenue = (total views / 1000) * cpm_rate
   const totalRevenue = (totalViews / 1000) * cpmRate
   const todayRevenue = (todayViews / 1000) * cpmRate
+
+  // Ad impressions
+  const totalAds = (adImpressionsRes.data ?? []).reduce((s, r) => s + (r.count ?? 0), 0)
+  const todayAds = todayAdImpressionsRes.data?.count ?? 0
 
   // ── Daily graph (last 30 days with gap-fill) ───────────────────────────────
   const rawStats: Record<string, { views: number; revenue: number }> = {}
@@ -167,6 +183,8 @@ export async function GET() {
       totalRevenue,
       todayRevenue,
       cpmRate,
+      totalAds,
+      todayAds,
     },
     graphData,
     topLinks,
