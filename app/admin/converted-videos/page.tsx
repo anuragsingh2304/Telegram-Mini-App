@@ -12,7 +12,7 @@ import {
   RefreshCw, Film, Clock, HardDrive, ExternalLink,
   Check, User, Grid3X3, List, ChevronDown,
   ChevronsLeft, ChevronsRight, ChevronLeft, ChevronRight,
-  Download, Timer, Users, Clapperboard,
+  Download, Timer, Users, Clapperboard, Link2,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
