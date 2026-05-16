@@ -1,6 +1,8 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
+import { useAds } from "@/hooks/use-ads"
+import { AdGate } from "@/components/ad-gate"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -231,15 +233,18 @@ function DiffTabs({ value, onChange }: { value: Diff; onChange: (d: Diff) => voi
 // ─── Main TicTacToe Component ─────────────────────────────────────────────────
 
 export function TicTacToe() {
-  const [mode,      setMode]      = useState<Mode>("menu")
-  const [board,     setBoard]     = useState<Cell[]>(Array(9).fill(null))
-  const [xIsNext,   setXIsNext]   = useState(true)
-  const [result,    setResult]    = useState<Result>(null)
-  const [winLine,   setWinLine]   = useState<number[] | null>(null)
-  const [scores,    setScores]    = useState({ X: 0, O: 0, draw: 0 })
-  const [diff,      setDiff]      = useState<Diff>("hard")
-  const [aiThink,   setAiThink]   = useState(false)
-  const [revealed,  setRevealed]  = useState<boolean[]>(Array(9).fill(false))
+  const [mode,        setMode]        = useState<Mode>("menu")
+  const [pendingMode, setPendingMode] = useState<Mode | null>(null)
+  const [board,       setBoard]       = useState<Cell[]>(Array(9).fill(null))
+  const [xIsNext,     setXIsNext]     = useState(true)
+  const [result,      setResult]      = useState<Result>(null)
+  const [winLine,     setWinLine]     = useState<number[] | null>(null)
+  const [scores,      setScores]      = useState({ X: 0, O: 0, draw: 0 })
+  const [diff,        setDiff]        = useState<Diff>("hard")
+  const [aiThink,     setAiThink]     = useState(false)
+  const [revealed,    setRevealed]    = useState<boolean[]>(Array(9).fill(false))
+
+  const { adsChecked, showGate, sdkReady, adReady, fireAd } = useAds()
 
   const pLabel = (cell: "X" | "O") =>
     mode === "pvp" ? (cell === "X" ? "Player 1" : "Player 2")
@@ -303,11 +308,28 @@ export function TicTacToe() {
     resetBoard()
     setScores({ X: 0, O: 0, draw: 0 })
     setMode("menu")
+    setPendingMode(null)
   }
 
+  // Called when user taps a mode button — gate through ad first
   const startMode = (m: Mode) => {
     resetBoard()
-    setMode(m)
+    if (showGate && !adReady) {
+      // Ad configured and not yet shown — queue the mode and show AdGate
+      setPendingMode(m)
+    } else {
+      // No ad or already watched — go straight to game
+      setMode(m)
+    }
+  }
+
+  // Called by AdGate "Watch Ad" button — fires ad then starts the queued mode
+  const handleAdDone = async () => {
+    await fireAd()
+    if (pendingMode) {
+      setMode(pendingMode)
+      setPendingMode(null)
+    }
   }
 
   return (
@@ -315,6 +337,10 @@ export function TicTacToe() {
       className="relative min-h-screen w-full flex flex-col items-center justify-center overflow-hidden"
       style={{ backgroundColor: "#1a0a02" }}
     >
+      {/* Ad Gate — shown fullscreen when user taps a mode and ad is configured */}
+      {pendingMode && !adReady && adsChecked && (
+        <AdGate sdkReady={sdkReady} pageType="download" onAdDone={handleAdDone} />
+      )}
       {/* CSS wood-grain background */}
       <div className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden">
         <svg className="absolute inset-0 w-full h-full" aria-hidden preserveAspectRatio="xMidYMid slice">
