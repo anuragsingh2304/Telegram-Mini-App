@@ -1,12 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { motion } from "framer-motion"
 import { useParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { useAds } from "@/hooks/use-ads"
 import { AdGate } from "@/components/ad-gate"
-import { ExternalLink, Loader2, AlertCircle } from "lucide-react"
+import { ExternalLink, Loader2, AlertCircle, Send } from "lucide-react"
 
 interface LinkData {
   id: string
@@ -87,34 +87,34 @@ export default function RedirectPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawCode])
 
+  // Use a ref to a hidden anchor — most reliable way to open URLs
+  const linkRef = useRef<HTMLAnchorElement>(null)
+
   const handleContinue = () => {
     if (!linkData) return
     setRedirecting(true)
     const url = linkData.destination_url
-
-    const tg = (window as unknown as {
-      Telegram?: {
-        WebApp?: {
-          openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void
-          openTelegramLink?: (url: string) => void
-        }
-      }
-    }).Telegram?.WebApp
-
-    // Telegram links (t.me, telegram.me) MUST use openTelegramLink — opens inside Telegram app
-    // Any other URL uses openLink — opens in external browser
     const isTelegramUrl = /^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(url)
 
-    if (tg && isTelegramUrl && tg.openTelegramLink) {
-      tg.openTelegramLink(url)
-      setTimeout(() => setRedirecting(false), 1500)
-    } else if (tg?.openLink) {
-      tg.openLink(url, { try_instant_view: false })
-      setTimeout(() => setRedirecting(false), 1500)
+    console.log("[v0] handleContinue called", { url, isTelegramUrl })
+
+    // For Telegram URLs — use native anchor click (Telegram intercepts t.me links)
+    // For external URLs — try openLink SDK method first, fallback to anchor
+    if (isTelegramUrl) {
+      console.log("[v0] Using native anchor for Telegram URL")
+      linkRef.current?.click()
     } else {
-      window.open(url, "_blank", "noopener,noreferrer")
-      setTimeout(() => setRedirecting(false), 1000)
+      const tg = window.Telegram?.WebApp
+      if (tg?.openLink) {
+        console.log("[v0] Using tg.openLink for external URL")
+        tg.openLink(url, { try_instant_view: false })
+      } else {
+        console.log("[v0] Fallback to anchor click")
+        linkRef.current?.click()
+      }
     }
+
+    setTimeout(() => setRedirecting(false), 2000)
   }
 
   if (loading || !adsChecked) return <RedirectSkeleton />
@@ -124,73 +124,91 @@ export default function RedirectPage() {
     return <AdGate sdkReady={sdkReady} pageType="watch" onAdDone={fireAd} />
   }
 
+  const isTelegramUrl = /^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(linkData.destination_url)
+
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <motion.div
-        className="w-full max-w-sm space-y-6 text-center"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-      >
+    <div className="min-h-screen bg-[#0d0d1a] flex flex-col">
+      {/* Hidden anchor — Telegram automatically intercepts t.me links when clicked */}
+      <a
+        ref={linkRef}
+        href={linkData.destination_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="hidden"
+        aria-hidden="true"
+      />
+
+      <div className="flex-1 flex items-center justify-center p-4">
         <motion.div
-          className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto"
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          transition={{ delay: 0.15, type: "spring", stiffness: 200 }}
+          className="w-full max-w-sm space-y-6 text-center"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4 }}
         >
-          <ExternalLink className="w-8 h-8 text-primary" />
-        </motion.div>
+          <motion.div
+            className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${isTelegramUrl ? "bg-[#2AABEE]/15" : "bg-violet-500/15"}`}
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ delay: 0.15, type: "spring", stiffness: 200 }}
+          >
+            {isTelegramUrl ? (
+              <Send className="w-7 h-7 text-[#2AABEE]" />
+            ) : (
+              <ExternalLink className="w-7 h-7 text-violet-400" />
+            )}
+          </motion.div>
 
-        <motion.h1
-          className="text-xl font-bold text-foreground text-balance"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.25 }}
-        >
-          {linkData.title}
-        </motion.h1>
-
-        {linkData.description && (
-          <motion.p
-            className="text-sm text-muted-foreground leading-relaxed"
+          <motion.h1
+            className="text-lg font-bold text-white text-balance"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 0.35 }}
+            transition={{ delay: 0.25 }}
           >
-            {linkData.description}
-          </motion.p>
-        )}
+            {linkData.title}
+          </motion.h1>
 
-        <motion.div
-          className="relative"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.45 }}
-        >
-          <span className="absolute inset-0 rounded-xl bg-primary/30 animate-ping pointer-events-none" />
-          <button
-            onClick={handleContinue}
-            disabled={redirecting}
-            className="relative w-full py-4 px-6 bg-primary text-primary-foreground rounded-xl font-semibold text-base flex items-center justify-center gap-2 disabled:opacity-70 active:scale-95 transition-transform"
-          >
-            {redirecting ? (
-              <><Loader2 className="w-5 h-5 animate-spin" />Opening...</>
-            ) : (
-              <><ExternalLink className="w-5 h-5" />{linkData.button_text}</>
-            )}
-          </button>
+          {linkData.description && (
+            <motion.p
+              className="text-sm text-white/50 leading-relaxed"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.35 }}
+            >
+              {linkData.description}
+            </motion.p>
+          )}
         </motion.div>
+      </div>
 
-        <motion.p
-          className="text-[10px] text-muted-foreground"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.6 }}
+      {/* Bottom action */}
+      <motion.div
+        className="px-4 pb-8 pt-4"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.45 }}
+      >
+        <button
+          onClick={handleContinue}
+          disabled={redirecting}
+          className={`w-full py-4 px-6 rounded-xl font-semibold text-base flex items-center justify-center gap-2.5 transition-all active:scale-[0.98] disabled:opacity-70 shadow-lg ${
+            isTelegramUrl
+              ? "bg-[#2AABEE] text-white shadow-[#2AABEE]/30"
+              : "bg-violet-600 text-white shadow-violet-900/40"
+          }`}
         >
-          {/^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(linkData.destination_url)
-            ? "Opens inside Telegram"
-            : "Opens in your browser"}
-        </motion.p>
+          {redirecting ? (
+            <><Loader2 className="w-5 h-5 animate-spin" />Opening...</>
+          ) : (
+            <>
+              {isTelegramUrl ? <Send className="w-5 h-5" /> : <ExternalLink className="w-5 h-5" />}
+              {linkData.button_text}
+            </>
+          )}
+        </button>
+
+        <p className="text-center text-[11px] text-white/30 mt-3">
+          {isTelegramUrl ? "Opens inside Telegram" : "Opens in your browser"}
+        </p>
       </motion.div>
     </div>
   )
