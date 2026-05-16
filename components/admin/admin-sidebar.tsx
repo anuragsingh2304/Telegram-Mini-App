@@ -109,9 +109,9 @@ export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCol
                     transition={{ type: "spring", stiffness: 500, damping: 30 }}
                   />
                 )}
-                <item.icon className={cn("w-[15px] h-[15px] shrink-0 relative z-10", isActive && "text-primary")} />
+                <item.icon className={cn("w-[30px] h-[30px] shrink-0 relative z-10", isActive && "text-primary")} />
                 {!isCollapsed && (
-                  <span className="text-[11px] font-medium leading-none relative z-10 truncate">{item.label}</span>
+                  <span className="text-[22px] font-medium leading-none relative z-10 truncate">{item.label}</span>
                 )}
                 {isActive && !isCollapsed && (
                   <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-primary rounded-full" />
@@ -133,8 +133,8 @@ export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCol
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}
         >
-          <LogOut className="w-4 h-4" />
-          {!isCollapsed && <span className="text-xs font-medium">Logout</span>}
+          <LogOut className="w-8 h-8" />
+          {!isCollapsed && <span className="text-[24px] font-medium">Logout</span>}
         </motion.button>
       </div>
     </div>
