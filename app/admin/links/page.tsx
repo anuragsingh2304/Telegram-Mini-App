@@ -193,16 +193,6 @@ export default function LinkShortenerPage() {
     return `${origin}/go/${short_code}`
   }
 
-  const getBotUrl = (short_code: string) =>
-    `https://t.me/${BOT_USERNAME}?start=link_${short_code}`
-
-  // Mini app URL uses go_ prefix so /watch page knows to redirect to /go/[code]
-  const getMiniAppUrl = (short_code: string) =>
-    `https://t.me/${BOT_USERNAME}/${MINI_APP_SHORT_NAME}?startapp=go_${short_code}`
-
-  const getDirectUrl = (short_code: string) =>
-    `${APP_URL}/go/${short_code}`
-
   if (loading) {
     return (
       <div className="p-2 space-y-3">
