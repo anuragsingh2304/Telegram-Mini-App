@@ -606,34 +606,29 @@ export async function POST(req: Request) {
               }
             }
 
-            // ── Watch button ─────────────────────────────────────────────────
-            if (hasStream && sessionId) {
-              if (config.mini_app_url) {
-                // Use t.me deep link — Telegram opens the mini app natively
-                // mini_app_url format: https://t.me/BOT/AppName
-                const tmeBase = config.mini_app_url.replace(/\/$/, "")
-                keyboard.push([{ text: "Watch", url: `${tmeBase}?startapp=${sessionId}` }])
-              } else if (config.web_app_url) {
-                // Fallback: open via web_app button using domain origin
-                const origin = new URL(config.web_app_url).origin
-                keyboard.push([{ text: "Watch", web_app: { url: `${origin}/?startapp=${sessionId}` } }])
-              }
+            // ── Build Watch + Download buttons in ONE row (side by side) ─────
+            // Telegram renders buttons in the same inner array as columns.
+            const row: TgButton[] = []
+
+            if (hasStream && sessionId && config.mini_app_url) {
+              const tmeBase = config.mini_app_url.replace(/\/$/, "")
+              row.push({ text: "▶ Watch", url: `${tmeBase}?startapp=${sessionId}` })
+            } else if (hasStream && sessionId && config.web_app_url) {
+              const origin = new URL(config.web_app_url).origin
+              row.push({ text: "▶ Watch", web_app: { url: `${origin}/?startapp=${sessionId}` } })
             }
 
-            // ── Download button ──────────────────────────────────────────────
-            if (hasDownload) {
-              if (config.mini_app_url && sessionId) {
-                // dl_ prefix routes to download page inside mini app
-                const tmeBase = config.mini_app_url.replace(/\/$/, "")
-                keyboard.push([{ text: "Download", url: `${tmeBase}?startapp=dl_${sessionId}` }])
-              } else if (config.web_app_url && sessionId) {
-                const origin = new URL(config.web_app_url).origin
-                keyboard.push([{ text: "Download", web_app: { url: `${origin}/download?startapp=${sessionId}` } }])
-              } else {
-                // Last resort: plain download link
-                keyboard.push([{ text: "Download", url: file.normal_dlink }])
-              }
+            if (hasDownload && sessionId && config.mini_app_url) {
+              const tmeBase = config.mini_app_url.replace(/\/$/, "")
+              row.push({ text: "⬇ Download", url: `${tmeBase}?startapp=dl_${sessionId}` })
+            } else if (hasDownload && sessionId && config.web_app_url) {
+              const origin = new URL(config.web_app_url).origin
+              row.push({ text: "⬇ Download", web_app: { url: `${origin}/download?startapp=${sessionId}` } })
+            } else if (hasDownload && !sessionId) {
+              row.push({ text: "⬇ Download", url: file.normal_dlink })
             }
+
+            if (row.length > 0) keyboard.push(row)
 
             const replyMarkup = keyboard.length > 0
               ? { inline_keyboard: keyboard as unknown as { text: string; url: string }[][] }
