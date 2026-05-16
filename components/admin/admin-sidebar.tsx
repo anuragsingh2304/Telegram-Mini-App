@@ -17,19 +17,21 @@ import {
   Send,
   UserPlus,
   Settings,
-  Link2
+  Link2,
+  Clapperboard,
 } from "lucide-react"
 
 const menuItems = [
-  { icon: LayoutDashboard, label: "Dashboard",      href: "/admin" },
-  { icon: Send,            label: "Broadcast",      href: "/admin/broadcast" },
-  { icon: UserPlus,        label: "Sponsor",        href: "/admin/sponsor" },
-  { icon: Link2,           label: "Link Shortener", href: "/admin/links" },
-  { icon: Megaphone,       label: "Ads Settings",   href: "/admin/ads" },
-  { icon: Bot,             label: "Bot Settings",   href: "/admin/bot" },
-  { icon: Users,           label: "Telegram Users", href: "/admin/telegram-users" },
-  { icon: Settings,        label: "Settings",       href: "/admin/settings" },
-  { icon: Palette,         label: "Themes",         href: "/admin/themes" },
+  { icon: LayoutDashboard, label: "Dashboard",        href: "/admin" },
+  { icon: Clapperboard,    label: "Converted Videos", href: "/admin/converted-videos" },
+  { icon: Send,            label: "Broadcast",        href: "/admin/broadcast" },
+  { icon: UserPlus,        label: "Sponsor",          href: "/admin/sponsor" },
+  { icon: Link2,           label: "Link Shortener",   href: "/admin/links" },
+  { icon: Megaphone,       label: "Ads Settings",     href: "/admin/ads" },
+  { icon: Bot,             label: "Bot Settings",     href: "/admin/bot" },
+  { icon: Users,           label: "Telegram Users",   href: "/admin/telegram-users" },
+  { icon: Settings,        label: "Settings",         href: "/admin/settings" },
+  { icon: Palette,         label: "Themes",           href: "/admin/themes" },
 ]
 
 interface AdminSidebarProps {
