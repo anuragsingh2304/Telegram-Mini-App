@@ -413,7 +413,7 @@ function DeleteModal({ session, onClose, onDeleted }: { session: VideoSession; o
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch(`/api/video-sessions?ids=${encodeURIComponent(session.id)}`, { method: "DELETE" })
+      const res = await fetch(`/api/video-sessions?ids=${session.id}`, { method: "DELETE" })
       const json = await res.json()
       if (!res.ok || !json.ok) {
         setError(json.error ?? "Delete failed")
@@ -642,12 +642,21 @@ export default function ConvertedVideosPage() {
   const handleBulkDelete = async () => {
     if (!selected.length) return
     setBulkDeleting(true)
-    const res = await fetch(`/api/video-sessions?ids=${selected.join(",")}`, { method: "DELETE" })
-    setBulkDeleting(false)
-    if (!res.ok) { showToast("Bulk delete failed", "error"); return }
-    showToast(`Deleted ${selected.length} session${selected.length > 1 ? "s" : ""}`)
-    setSelected([])
-    load()
+    try {
+      const res  = await fetch(`/api/video-sessions?ids=${encodeURIComponent(selected.join(","))}`, { method: "DELETE" })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || !json.ok) {
+        showToast(json.error ?? "Bulk delete failed", "error")
+        return
+      }
+      showToast(`Deleted ${selected.length} session${selected.length > 1 ? "s" : ""}`)
+      setSelected([])
+      load()
+    } catch {
+      showToast("Network error — please try again", "error")
+    } finally {
+      setBulkDeleting(false)
+    }
   }
 
   const FILTER_TABS: { key: FilterType; label: string; count: number }[] = [

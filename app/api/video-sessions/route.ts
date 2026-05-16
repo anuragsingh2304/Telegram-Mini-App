@@ -75,10 +75,24 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const supabase = await createClient()
-  const ids = req.nextUrl.searchParams.get("ids")?.split(",").filter(Boolean) ?? []
-  if (!ids.length) return NextResponse.json({ ok: false }, { status: 400 })
-  await supabase.from("video_sessions").delete().in("id", ids)
-  return NextResponse.json({ ok: true })
+  const raw = req.nextUrl.searchParams.get("ids") ?? ""
+  const ids  = raw.split(",").map(id => id.trim()).filter(Boolean)
+
+  if (!ids.length) {
+    return NextResponse.json({ ok: false, error: "No IDs provided" }, { status: 400 })
+  }
+
+  const { error } = await supabase
+    .from("video_sessions")
+    .delete()
+    .in("id", ids)
+
+  if (error) {
+    console.error("[v0] DELETE video_sessions error:", error.message)
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
+  }
+
+  return NextResponse.json({ ok: true, deleted: ids.length })
 }
 
 export async function PATCH(req: NextRequest) {
