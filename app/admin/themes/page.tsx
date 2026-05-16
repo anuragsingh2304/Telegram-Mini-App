@@ -68,17 +68,10 @@ export default function ThemesPage() {
 
     if (!error && data) {
       setThemeSettingsId(data.id)
-      const hue = data.custom_hue   ?? DEFAULT_HUE
-      const sat = data.saturation   ?? DEFAULT_SATURATION
-      const lit = data.lightness    ?? DEFAULT_LIGHTNESS
-      setCustomHue(hue)
-      setSaturation(sat)
-      setLightness(lit)
-      if (data.theme_mode) setTheme(data.theme_mode)
-      // Seed localStorage so ThemeInitializer works on subsequent refreshes
-      try {
-        localStorage.setItem("app_theme_colors", JSON.stringify({ hue, saturation: sat, lightness: lit }))
-      } catch {}
+      if (data.custom_hue   != null) setCustomHue(data.custom_hue)
+      if (data.saturation   != null) setSaturation(data.saturation)
+      if (data.lightness    != null) setLightness(data.lightness)
+      if (data.theme_mode)           setTheme(data.theme_mode)
     }
     setLoading(false)
   }, [supabase, setTheme])
@@ -116,19 +109,8 @@ export default function ThemesPage() {
     }
 
     setSaving(false)
-    if (error) {
-      showToast("error", "Failed to save theme: " + error.message)
-    } else {
-      // Persist to localStorage so ThemeInitializer can apply on next page load
-      try {
-        localStorage.setItem("app_theme_colors", JSON.stringify({
-          hue:        customHue,
-          saturation,
-          lightness,
-        }))
-      } catch {}
-      showToast("success", "Theme saved successfully.")
-    }
+    if (error) showToast("error", "Failed to save theme: " + error.message)
+    else showToast("success", "Theme saved successfully.")
   }
 
   const resetToDefault = () => {
