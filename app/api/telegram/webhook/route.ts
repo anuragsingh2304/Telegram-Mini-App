@@ -75,6 +75,7 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
   mini_app_url: string
   web_app_url: string
   terabox_api_key: string | null
+  autodelete_minutes: number
 } | null> {
   const { data: botData } = await supabase
     .from("bot_settings")
@@ -88,7 +89,7 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
 
   const { data: appData } = await supabase
     .from("app_settings")
-    .select("welcome_message, terabox_api_key")
+    .select("welcome_message, terabox_api_key, autodelete_minutes")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
@@ -108,12 +109,13 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
   }
 
   return {
-    token:           botData.bot_token,
-    bot_username:    botUsername,
-    mini_app_url:    botData.mini_app_url || "",
-    web_app_url:     webAppUrl,
-    welcome:         appData?.welcome_message || "Welcome! You have successfully started the bot.",
-    terabox_api_key: appData?.terabox_api_key ?? null,
+    token:              botData.bot_token,
+    bot_username:       botUsername,
+    mini_app_url:       botData.mini_app_url || "",
+    web_app_url:        webAppUrl,
+    welcome:            appData?.welcome_message || "Welcome! You have successfully started the bot.",
+    terabox_api_key:    appData?.terabox_api_key ?? null,
+    autodelete_minutes: (appData as { autodelete_minutes?: number } | null)?.autodelete_minutes ?? 30,
   }
 }
 
@@ -481,7 +483,7 @@ export async function POST(req: Request) {
             : undefined
 
           const AUTO_DELETE_NOTICE =
-            "\n\n⚠️ <i>This link will expire in <b>30 minutes</b>.</i>\n" +
+            `\n\n⚠️ <i>This link will expire in <b>${config.autodelete_minutes} minute${config.autodelete_minutes !== 1 ? "s" : ""}</b>.</i>\n` +
             "<i>Please save or download before it expires.</i>"
 
           // Escape plain-text bot_message before mixing with HTML tags
@@ -506,7 +508,7 @@ export async function POST(req: Request) {
               chat_id:        chatId,
               bot_message_id: Number(linkMsgId),
               short_code:     shortCode,
-              delete_at:      new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+              delete_at:      new Date(Date.now() + config.autodelete_minutes * 60 * 1000).toISOString(),
             })
           }
 
@@ -613,7 +615,7 @@ export async function POST(req: Request) {
 
             if (hasStream || hasDownload) {
               sessionId = generateSessionId()
-              const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString() // 30 min
+              const expiresAt = new Date(Date.now() + config.autodelete_minutes * 60 * 1000).toISOString()
               const { error: sessionErr } = await supabase
                 .from("video_sessions")
                 .insert({

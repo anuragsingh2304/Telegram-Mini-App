@@ -21,6 +21,7 @@ import {
   DollarSign,
   TrendingUp,
   Key,
+  Timer,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 
@@ -53,6 +54,7 @@ export default function SettingsPage() {
   const [editingPlan, setEditingPlan]     = useState<string | null>(null)
   const [teraboxApiKey, setTeraboxApiKey] = useState("")
   const [showTeraboxKey, setShowTeraboxKey] = useState(false)
+  const [autoDeleteMinutes, setAutoDeleteMinutes] = useState(30)
 
   // CPM state
   const [cpmSettingsId, setCpmSettingsId] = useState<string | null>(null)
@@ -77,7 +79,7 @@ export default function SettingsPage() {
     // app_settings — get latest row for this user or any row (single-admin setup)
     const { data, error } = await supabase
       .from("app_settings")
-      .select("id, welcome_message, daily_limit, limit_message, premium_plans, terabox_api_key")
+      .select("id, welcome_message, daily_limit, limit_message, premium_plans, terabox_api_key, autodelete_minutes")
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle()
@@ -88,6 +90,7 @@ export default function SettingsPage() {
       if (data.daily_limit != null) setDailyLimit(data.daily_limit)
       if (data.limit_message) setLimitMessage(data.limit_message)
       if (data.terabox_api_key) setTeraboxApiKey(data.terabox_api_key)
+      if (data.autodelete_minutes != null) setAutoDeleteMinutes(data.autodelete_minutes)
       if (data.premium_plans && Array.isArray(data.premium_plans)) {
         setPlans(prev => prev.map(plan => {
           const saved = (data.premium_plans as { id?: string; duration?: string; price?: number }[]).find(
@@ -122,13 +125,14 @@ export default function SettingsPage() {
     if (!user) { setSaving(false); showToast("error", "Not authenticated."); return }
 
     const appPayload = {
-      welcome_message: welcomeMessage.trim(),
-      daily_limit:     dailyLimit,
-      limit_message:   limitMessage.trim(),
-      terabox_api_key: teraboxApiKey.trim() || null,
-      premium_plans:   plans.map(p => ({ id: p.id, duration: p.duration, months: p.months, price: p.price })),
-      user_id:         user.id,
-      updated_at:      new Date().toISOString(),
+      welcome_message:    welcomeMessage.trim(),
+      daily_limit:        dailyLimit,
+      limit_message:      limitMessage.trim(),
+      terabox_api_key:    teraboxApiKey.trim() || null,
+      autodelete_minutes: Math.max(1, Math.min(1440, autoDeleteMinutes)),
+      premium_plans:      plans.map(p => ({ id: p.id, duration: p.duration, months: p.months, price: p.price })),
+      user_id:            user.id,
+      updated_at:         new Date().toISOString(),
     }
 
     let appError
@@ -336,6 +340,47 @@ export default function SettingsPage() {
                     </AnimatePresence>
                   </motion.div>
                 ))}
+              </div>
+            </SettingsCard>
+          </motion.div>
+
+          {/* Auto-Delete Time */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.10 }}>
+            <SettingsCard
+              title="Auto-Delete Time"
+              description="How long before bot messages and video sessions are automatically deleted"
+              icon={<Timer className="w-4 h-4 text-orange-400" />}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <Input
+                    type="number" min={1} max={1440}
+                    value={autoDeleteMinutes}
+                    onChange={e => setAutoDeleteMinutes(parseInt(e.target.value) || 30)}
+                    className="h-8 text-xs bg-background border-border/50 w-24"
+                  />
+                  <span className="text-xs text-muted-foreground">minutes</span>
+                  <span className="text-xs text-muted-foreground">
+                    ({autoDeleteMinutes >= 60
+                      ? `${Math.floor(autoDeleteMinutes / 60)}h ${autoDeleteMinutes % 60 > 0 ? `${autoDeleteMinutes % 60}m` : ""}`.trim()
+                      : `${autoDeleteMinutes}m`})
+                  </span>
+                </div>
+                <div>
+                  <div className="flex justify-between text-[10px] text-muted-foreground mb-1">
+                    <span>1m</span><span>4h</span><span>24h</span>
+                  </div>
+                  <input
+                    type="range" min={1} max={1440} value={autoDeleteMinutes}
+                    onChange={e => setAutoDeleteMinutes(parseInt(e.target.value))}
+                    className="w-full h-2 bg-muted rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:bg-primary [&::-webkit-slider-thumb]:rounded-full"
+                  />
+                </div>
+                <div className="p-2 bg-orange-500/5 border border-orange-500/20 rounded-sm">
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    Applied to: <span className="text-foreground font-medium">Link short messages</span> and <span className="text-foreground font-medium">video convert sessions</span>. The cron job uses this value to delete expired bot messages and sessions.
+                  </p>
+                </div>
               </div>
             </SettingsCard>
           </motion.div>
