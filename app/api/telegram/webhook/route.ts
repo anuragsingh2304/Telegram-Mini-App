@@ -449,38 +449,41 @@ export async function POST(req: Request) {
           // Increment bot clicks
           await supabase.rpc("increment_bot_clicks", { link_id: linkData.id })
 
-          // Build the /go/CODE url from webhook origin — most reliable source
-          let webAppUrl = ""
-          
-          // Use webhook_url to derive app origin (always available)
-          const { data: botRaw } = await supabase
-            .from("bot_settings")
-            .select("webhook_url, web_app_url")
-            .not("bot_token", "is", null)
-            .neq("bot_token", "")
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle()
+          // Build button URL using the same config already fetched above.
+          // Use mini_app_url (t.me/BOT/APP) — same format as Watch/Download buttons.
+          // Fallback to web_app domain URL if mini_app_url not set.
+          type LinkButton =
+            | { text: string; url: string }
+            | { text: string; web_app: { url: string } }
 
-          if (botRaw?.web_app_url) {
-            // Use root origin with go_ prefix — root page routes to link shortener
-            try { webAppUrl = new URL(botRaw.web_app_url).origin + "/?startapp=go_" + shortCode } catch {}
+          let linkButton: LinkButton | null = null
+
+          if (config.mini_app_url) {
+            const tmeBase = config.mini_app_url.replace(/\/$/, "")
+            linkButton = {
+              text: linkData.bot_button_text || "Go to Destination",
+              url: `${tmeBase}?startapp=go_${shortCode}`,
+            }
+          } else if (config.web_app_url) {
+            try {
+              const origin = new URL(config.web_app_url).origin
+              linkButton = {
+                text: linkData.bot_button_text || "Go to Destination",
+                web_app: { url: `${origin}/?startapp=go_${shortCode}` },
+              }
+            } catch {}
           }
-          if (!webAppUrl && botRaw?.webhook_url) {
-            try { webAppUrl = new URL(botRaw.webhook_url).origin + "/?startapp=go_" + shortCode } catch {}
-          }
 
-          // Send custom message with inline web_app button
-          const keyboard = webAppUrl ? {
-            inline_keyboard: [[{
-              text: linkData.bot_button_text || "Watch Video",
-              web_app: { url: webAppUrl }
-            }]]
-          } : undefined
+          const keyboard = linkButton
+            ? { inline_keyboard: [[linkButton]] }
+            : undefined
 
-          await sendMessage(config.token, chatId, linkData.bot_message || "Click the button below to continue", {
-            reply_markup: keyboard
-          })
+          await sendMessage(
+            config.token,
+            chatId,
+            linkData.bot_message || "Click the button below to continue.",
+            { reply_markup: keyboard },
+          )
 
           return Response.json({ ok: true })
         }
