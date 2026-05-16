@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic"
 
 import { motion, AnimatePresence } from "framer-motion"
 import { useState, useEffect, useRef, useCallback } from "react"
+import { createPortal } from "react-dom"
 import { GlowButton } from "@/components/glow-button"
 import {
   Search, MoreVertical, Edit, Trash2, Play,
@@ -115,79 +116,139 @@ function SkeletonRow() {
   )
 }
 
-// ─── Ellipsis Popup ───────────────────────────────────────────────────────────
+// ─── Ellipsis Popup (portal-based to escape table overflow clipping) ──────────
 
 function EllipsisPopup({
   session, onEdit, onDelete,
 }: {
   session: VideoSession
-  onEdit: (s: VideoSession) => void
-  onDelete: (s: VideoSession) => void
+  onEdit:  (s: VideoSession) => void
+  onDelete:(s: VideoSession) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const [open,   setOpen]   = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
+  const [mounted, setMounted] = useState(false)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const [pos, setPos] = useState({ top: 0, left: 0 })
+
+  useEffect(() => { setMounted(true) }, [])
+
+  const openMenu = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (!btnRef.current) return
+    const r = btnRef.current.getBoundingClientRect()
+    const popW = 208
+    const left = Math.min(r.right - popW, window.innerWidth - popW - 8)
+    setPos({ top: r.bottom + 4, left: Math.max(8, left) })
+    setOpen(v => !v)
+  }
 
   useEffect(() => {
     if (!open) return
-    function handle(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    const handle = (e: MouseEvent) => {
+      const btn = btnRef.current
+      const target = e.target as Node
+      if (btn && btn.contains(target)) return
+      setOpen(false)
     }
     document.addEventListener("mousedown", handle)
     return () => document.removeEventListener("mousedown", handle)
   }, [open])
 
-  const copyId = async () => {
-    await navigator.clipboard.writeText(session.id)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
+  const copy = async (text: string, key: string) => {
+    await navigator.clipboard.writeText(text)
+    setCopied(key)
+    setTimeout(() => setCopied(null), 1500)
   }
 
-  const items = [
-    { label: "Edit Session",     icon: Edit,          color: "text-blue-400",            action: () => { onEdit(session); setOpen(false) } },
-    { label: session.stream_url ? "Watch Stream" : null, icon: Play, color: "text-green-400", action: () => { if (session.stream_url) window.open(session.stream_url, "_blank"); setOpen(false) } },
-    { label: session.download_url ? "Download" : null,   icon: Download, color: "text-cyan-400", action: () => { if (session.download_url) window.open(session.download_url, "_blank"); setOpen(false) } },
-    { label: copied ? "Copied!" : "Copy Session ID", icon: copied ? Check : Copy, color: copied ? "text-green-400" : "text-muted-foreground", action: copyId },
-    { divider: true },
-    { label: "Delete",           icon: Trash2,        color: "text-destructive",         action: () => { onDelete(session); setOpen(false) } },
-  ].filter(item => "divider" in item || item.label !== null)
+  const menu = (
+    <div
+      style={{ position: "fixed", top: pos.top, left: pos.left, zIndex: 9999, width: 208 }}
+      className="bg-card border border-border/60 rounded-sm shadow-2xl py-1"
+      onMouseDown={e => e.stopPropagation()}
+    >
+      <div className="px-3 py-1.5 border-b border-border/30 mb-1">
+        <p className="text-[10px] font-medium text-foreground truncate">{session.title}</p>
+        <p className="text-[10px] text-muted-foreground font-mono">{session.id.slice(0, 16)}…</p>
+      </div>
+
+      <button onClick={() => { onEdit(session); setOpen(false) }}
+        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+        <Edit className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
+        <span className="text-blue-400">Edit Session</span>
+      </button>
+
+      {session.stream_url && (
+        <button onClick={() => { window.open(session.stream_url!, "_blank"); setOpen(false) }}
+          className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+          <Play className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />
+          <span className="text-green-400">Watch Stream</span>
+        </button>
+      )}
+
+      {session.download_url && (
+        <button onClick={() => { window.open(session.download_url!, "_blank"); setOpen(false) }}
+          className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+          <Download className="w-3.5 h-3.5 text-cyan-400 flex-shrink-0" />
+          <span className="text-cyan-400">Download Video</span>
+        </button>
+      )}
+
+      {session.channel_url && (
+        <button onClick={() => { window.open(session.channel_url!, "_blank"); setOpen(false) }}
+          className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+          <ExternalLink className="w-3.5 h-3.5 text-orange-400 flex-shrink-0" />
+          <span className="text-orange-400">View Original URL</span>
+        </button>
+      )}
+
+      <div className="my-1 border-t border-border/30" />
+
+      {session.stream_url && (
+        <button onClick={() => copy(session.stream_url!, "stream")}
+          className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+          {copied === "stream" ? <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0" /> : <Link2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />}
+          <span className={copied === "stream" ? "text-green-400" : "text-muted-foreground"}>
+            {copied === "stream" ? "Copied!" : "Copy Stream URL"}
+          </span>
+        </button>
+      )}
+
+      {session.download_url && (
+        <button onClick={() => copy(session.download_url!, "dl")}
+          className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+          {copied === "dl" ? <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0" /> : <Link2 className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />}
+          <span className={copied === "dl" ? "text-green-400" : "text-muted-foreground"}>
+            {copied === "dl" ? "Copied!" : "Copy Download URL"}
+          </span>
+        </button>
+      )}
+
+      <button onClick={() => copy(session.id, "id")}
+        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+        {copied === "id" ? <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />}
+        <span className={copied === "id" ? "text-green-400" : "text-muted-foreground"}>
+          {copied === "id" ? "Copied!" : "Copy Session ID"}
+        </span>
+      </button>
+
+      <div className="my-1 border-t border-border/30" />
+
+      <button onClick={() => { onDelete(session); setOpen(false) }}
+        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors">
+        <Trash2 className="w-3.5 h-3.5 text-destructive flex-shrink-0" />
+        <span className="text-destructive">Delete Session</span>
+      </button>
+    </div>
+  )
 
   return (
-    <div ref={ref} className="relative z-10">
-      <button
-        onClick={e => { e.stopPropagation(); setOpen(v => !v) }}
-        className="p-1 hover:bg-accent rounded-sm transition-colors"
-      >
+    <>
+      <button ref={btnRef} onClick={openMenu} className="p-1 hover:bg-accent rounded-sm transition-colors">
         <MoreVertical className="w-4 h-4 text-muted-foreground" />
       </button>
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: -4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: -4 }}
-            transition={{ duration: 0.12 }}
-            className="fixed right-0 top-full mt-1 w-44 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1 overflow-hidden"
-            style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(168,85,247,0.08)" }}
-          >
-            {items.map((item, i) =>
-              "divider" in item ? (
-                <div key={i} className="my-1 border-t border-border/40" />
-              ) : (
-                <button
-                  key={i}
-                  onClick={item.action}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors"
-                >
-                  <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${item.color}`} />
-                  <span className={item.color}>{item.label}</span>
-                </button>
-              )
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+      {mounted && open ? createPortal(menu, document.body) : null}
+    </>
   )
 }
 
@@ -346,12 +407,24 @@ function EditModal({ session, onClose, onSaved }: { session: VideoSession; onClo
 
 function DeleteModal({ session, onClose, onDeleted }: { session: VideoSession; onClose: () => void; onDeleted: () => void }) {
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const confirm = async () => {
     setLoading(true)
-    await fetch(`/api/video-sessions?ids=${session.id}`, { method: "DELETE" })
-    setLoading(false)
-    onDeleted()
+    setError(null)
+    try {
+      const res = await fetch(`/api/video-sessions?ids=${encodeURIComponent(session.id)}`, { method: "DELETE" })
+      const json = await res.json()
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? "Delete failed")
+        setLoading(false)
+        return
+      }
+      onDeleted()
+    } catch {
+      setError("Network error — please try again")
+      setLoading(false)
+    }
   }
 
   return (
@@ -377,6 +450,11 @@ function DeleteModal({ session, onClose, onDeleted }: { session: VideoSession; o
             <p className="text-[10px] text-muted-foreground mt-0.5 font-mono">{session.id}</p>
           </div>
           <p className="text-xs text-muted-foreground">This session record will be permanently removed from the database.</p>
+          {error && (
+            <p className="text-xs text-destructive flex items-center gap-1">
+              <AlertCircle className="w-3 h-3" /> {error}
+            </p>
+          )}
         </div>
         <div className="flex items-center justify-end gap-2 p-2 border-t border-border/50">
           <button onClick={onClose} className="h-7 px-3 text-xs bg-muted/40 hover:bg-muted/60 border border-border/50 rounded-sm text-foreground transition-colors">
