@@ -478,11 +478,21 @@ export async function POST(req: Request) {
             ? { inline_keyboard: [[linkButton]] }
             : undefined
 
+          const AUTO_DELETE_NOTICE =
+            "\n\n⚠️ <i>This link will expire in <b>30 minutes</b>.</i>\n" +
+            "<i>Please save or download before it expires.</i>"
+
+          // Escape plain-text bot_message before mixing with HTML tags
+          const rawMsg = linkData.bot_message || "Click the button below to continue."
+          const safeMsg = rawMsg
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+
           await sendMessage(
             config.token,
             chatId,
-            (linkData.bot_message || "Click the button below to continue.") +
-              "\n\n⚠️ <i>This link will expire in <b>30 minutes</b>. Please save or download before it expires.</i>",
+            safeMsg + AUTO_DELETE_NOTICE,
             { reply_markup: keyboard },
           )
 
