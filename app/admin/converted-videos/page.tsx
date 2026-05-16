@@ -4,12 +4,14 @@ export const dynamic = "force-dynamic"
 
 import { motion, AnimatePresence } from "framer-motion"
 import { useState, useEffect, useRef, useCallback } from "react"
+import { GlowButton } from "@/components/glow-button"
 import {
   Search, MoreVertical, Edit, Trash2, Play,
   Copy, X, CheckCircle2, AlertCircle, Loader2,
   RefreshCw, Film, Clock, HardDrive, ExternalLink,
-  Check, User, Calendar, ChevronUp, ChevronDown,
+  Check, User, Grid3X3, List, ChevronDown,
   ChevronsLeft, ChevronsRight, ChevronLeft, ChevronRight,
+  Download, Timer, Users, Clapperboard,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -29,6 +31,7 @@ interface VideoSession {
   expires_at: string
   created_at: string
   chat_id?: number | null
+  bot_message_ids?: number[] | null
 }
 
 interface Stats {
@@ -52,14 +55,12 @@ interface ApiResponse {
 
 type FilterType = "all" | "active" | "expired" | "today"
 type SortField  = "created_at" | "expires_at" | "title" | "user_telegram_id" | "size"
+type ViewMode   = "table" | "grid"
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function fmtDate(s: string) {
   return new Date(s).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-}
-function fmtTime(s: string) {
-  return new Date(s).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
 }
 function isExpired(s: string) {
   return new Date(s) < new Date()
@@ -74,28 +75,12 @@ function timeLeft(s: string) {
   return `${m}m left`
 }
 
-// ─── Stat Card ────────────────────────────────────────────────────────────────
-
-function StatCard({ icon: Icon, label, value, color }: {
-  icon: React.ElementType; label: string; value: number | string; color: string
-}) {
-  return (
-    <div className="bg-card border border-border/50 rounded-sm p-3">
-      <div className="flex items-center gap-1.5 mb-1.5">
-        <Icon className={`w-3.5 h-3.5 ${color}`} />
-        <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-wide">{label}</span>
-      </div>
-      <p className="text-xl font-bold text-foreground">{value}</p>
-    </div>
-  )
-}
-
 // ─── Expiry Badge ─────────────────────────────────────────────────────────────
 
 function ExpiryBadge({ expires_at }: { expires_at: string }) {
   const expired = isExpired(expires_at)
   return (
-    <span className={`inline-flex items-center px-1.5 py-0.5 rounded-sm text-[10px] font-medium ${
+    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm text-[10px] font-medium ${
       expired
         ? "bg-red-500/15 text-red-400 border border-red-500/20"
         : "bg-green-500/15 text-green-400 border border-green-500/20"
@@ -105,7 +90,7 @@ function ExpiryBadge({ expires_at }: { expires_at: string }) {
   )
 }
 
-// ─── Skeleton row ─────────────────────────────────────────────────────────────
+// ─── Skeleton Row ─────────────────────────────────────────────────────────────
 
 function SkeletonRow() {
   return (
@@ -113,7 +98,7 @@ function SkeletonRow() {
       <td className="p-2"><div className="w-4 h-4 bg-muted/40 rounded-sm animate-pulse" /></td>
       <td className="p-2">
         <div className="flex items-center gap-2">
-          <div className="w-16 h-10 bg-muted/40 rounded-sm animate-pulse flex-shrink-0" />
+          <div className="w-16 h-9 bg-muted/40 rounded-sm animate-pulse flex-shrink-0" />
           <div className="space-y-1.5">
             <div className="w-40 h-3 bg-muted/40 rounded-sm animate-pulse" />
             <div className="w-24 h-2.5 bg-muted/40 rounded-sm animate-pulse" />
@@ -130,30 +115,22 @@ function SkeletonRow() {
   )
 }
 
-// ─── Sort Icon ────────────────────────────────────────────────────────────────
-
-function SortIcon({ field, current, dir }: { field: string; current: string; dir: "asc" | "desc" }) {
-  if (field !== current) return <ChevronDown className="w-3 h-3 text-muted-foreground/30 inline ml-0.5" />
-  return dir === "asc"
-    ? <ChevronUp className="w-3 h-3 text-primary inline ml-0.5" />
-    : <ChevronDown className="w-3 h-3 text-primary inline ml-0.5" />
-}
-
 // ─── Ellipsis Popup ───────────────────────────────────────────────────────────
 
-interface PopupProps {
+function EllipsisPopup({
+  session, onEdit, onDelete,
+}: {
   session: VideoSession
   onEdit: (s: VideoSession) => void
   onDelete: (s: VideoSession) => void
-}
-function EllipsisPopup({ session, onEdit, onDelete }: PopupProps) {
-  const [open, setOpen]     = useState(false)
+}) {
+  const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
-    const handle = (e: MouseEvent) => {
+    function handle(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener("mousedown", handle)
@@ -164,49 +141,21 @@ function EllipsisPopup({ session, onEdit, onDelete }: PopupProps) {
     await navigator.clipboard.writeText(session.id)
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
-    setOpen(false)
   }
 
   const items = [
-    {
-      label: "Edit",
-      icon: Edit,
-      color: "text-blue-400",
-      action: () => { onEdit(session); setOpen(false) },
-    },
-    {
-      label: "Preview Stream",
-      icon: Play,
-      color: "text-green-400",
-      action: () => { if (session.stream_url) window.open(session.stream_url, "_blank"); setOpen(false) },
-      disabled: !session.stream_url,
-    },
-    {
-      label: "Open Download",
-      icon: ExternalLink,
-      color: "text-cyan-400",
-      action: () => { if (session.download_url) window.open(session.download_url, "_blank"); setOpen(false) },
-      disabled: !session.download_url,
-    },
-    {
-      label: copied ? "Copied!" : "Copy Session ID",
-      icon: copied ? Check : Copy,
-      color: copied ? "text-green-400" : "text-muted-foreground",
-      action: copyId,
-    },
+    { label: "Edit Session",     icon: Edit,          color: "text-blue-400",            action: () => { onEdit(session); setOpen(false) } },
+    { label: session.stream_url ? "Watch Stream" : null, icon: Play, color: "text-green-400", action: () => { if (session.stream_url) window.open(session.stream_url, "_blank"); setOpen(false) } },
+    { label: session.download_url ? "Download" : null,   icon: Download, color: "text-cyan-400", action: () => { if (session.download_url) window.open(session.download_url, "_blank"); setOpen(false) } },
+    { label: copied ? "Copied!" : "Copy Session ID", icon: copied ? Check : Copy, color: copied ? "text-green-400" : "text-muted-foreground", action: copyId },
     { divider: true },
-    {
-      label: "Delete",
-      icon: Trash2,
-      color: "text-destructive",
-      action: () => { onDelete(session); setOpen(false) },
-    },
-  ]
+    { label: "Delete",           icon: Trash2,        color: "text-destructive",         action: () => { onDelete(session); setOpen(false) } },
+  ].filter(item => "divider" in item || item.label !== null)
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative z-10">
       <button
-        onClick={(e) => { e.stopPropagation(); setOpen(v => !v) }}
+        onClick={e => { e.stopPropagation(); setOpen(v => !v) }}
         className="p-1 hover:bg-accent rounded-sm transition-colors"
       >
         <MoreVertical className="w-4 h-4 text-muted-foreground" />
@@ -218,7 +167,7 @@ function EllipsisPopup({ session, onEdit, onDelete }: PopupProps) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: -4 }}
             transition={{ duration: 0.12 }}
-            className="absolute right-0 top-full mt-1 w-44 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1"
+            className="fixed right-0 top-full mt-1 w-44 bg-card border border-border/60 rounded-sm shadow-2xl z-[9999] py-1 overflow-hidden"
             style={{ boxShadow: "0 8px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(168,85,247,0.08)" }}
           >
             {items.map((item, i) =>
@@ -228,8 +177,7 @@ function EllipsisPopup({ session, onEdit, onDelete }: PopupProps) {
                 <button
                   key={i}
                   onClick={item.action}
-                  disabled={"disabled" in item ? item.disabled : false}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-accent/60 transition-colors"
                 >
                   <item.icon className={`w-3.5 h-3.5 flex-shrink-0 ${item.color}`} />
                   <span className={item.color}>{item.label}</span>
@@ -243,16 +191,11 @@ function EllipsisPopup({ session, onEdit, onDelete }: PopupProps) {
   )
 }
 
-// ─── Edit Drawer ──────────────────────────────────────────────────────────────
+// ─── Edit Modal ───────────────────────────────────────────────────────────────
 
-interface EditDrawerProps {
-  session: VideoSession
-  onClose: () => void
-  onSaved: (updated: VideoSession) => void
-}
-function EditDrawer({ session, onClose, onSaved }: EditDrawerProps) {
+function EditModal({ session, onClose, onSaved }: { session: VideoSession; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({
-    title:        session.title,
+    title:        session.title ?? "",
     quality:      session.quality ?? "",
     duration:     session.duration ?? "",
     size:         session.size ?? "",
@@ -260,114 +203,139 @@ function EditDrawer({ session, onClose, onSaved }: EditDrawerProps) {
     download_url: session.download_url ?? "",
     poster:       session.poster ?? "",
     channel_url:  session.channel_url ?? "",
-    expires_at:   session.expires_at
-      ? new Date(session.expires_at).toISOString().slice(0, 16)
-      : "",
+    expires_at:   session.expires_at ? session.expires_at.slice(0, 16) : "",
   })
-  const [loading, setLoading] = useState(false)
-  const [copied,  setCopied]  = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const set = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }))
 
   const save = async () => {
-    setLoading(true)
-    try {
-      const body = {
-        title:        form.title,
-        quality:      form.quality || null,
-        duration:     form.duration || null,
-        size:         form.size || null,
-        stream_url:   form.stream_url || null,
-        download_url: form.download_url || null,
-        poster:       form.poster || null,
-        channel_url:  form.channel_url || null,
+    if (!form.title.trim()) { setError("Title is required"); return }
+    setSaving(true); setError(null)
+    const res = await fetch(`/api/video-sessions?id=${session.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title:        form.title.trim(),
+        quality:      form.quality.trim() || null,
+        duration:     form.duration.trim() || null,
+        size:         form.size.trim() || null,
+        stream_url:   form.stream_url.trim() || null,
+        download_url: form.download_url.trim() || null,
+        poster:       form.poster.trim() || null,
+        channel_url:  form.channel_url.trim() || null,
         expires_at:   form.expires_at ? new Date(form.expires_at).toISOString() : null,
-      }
-      const res  = await fetch(`/api/video-sessions?id=${session.id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-      })
-      const json = await res.json()
-      if (!json.ok) throw new Error(json.error)
-      onSaved({ ...session, ...body })
-    } catch {
-      // silently fail — parent handles toast
-    } finally {
-      setLoading(false)
-    }
+      }),
+    })
+    const json = await res.json()
+    setSaving(false)
+    if (!json.ok) { setError(json.error ?? "Save failed"); return }
+    onSaved()
   }
 
-  const copyId = async () => {
-    await navigator.clipboard.writeText(session.id)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
-
-  const fields: { key: string; label: string; type?: string; placeholder?: string }[] = [
-    { key: "title",        label: "Title",        placeholder: "Video title" },
-    { key: "quality",      label: "Quality",      placeholder: "e.g. 1080p" },
-    { key: "duration",     label: "Duration",     placeholder: "e.g. 1:23:45" },
-    { key: "size",         label: "Size",         placeholder: "e.g. 1.2 GB" },
-    { key: "stream_url",   label: "Stream URL",   placeholder: "https://..." },
-    { key: "download_url", label: "Download URL", placeholder: "https://..." },
-    { key: "poster",       label: "Poster URL",   placeholder: "https://..." },
-    { key: "channel_url",  label: "Channel URL",  placeholder: "https://..." },
-    { key: "expires_at",   label: "Expires At",   type: "datetime-local" },
-  ]
+  const inputCls = "w-full h-8 px-2 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
+  const labelCls = "block text-[10px] font-medium text-muted-foreground mb-1"
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-background/70 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 bg-background/80 backdrop-blur-sm">
       <motion.div
-        initial={{ x: "100%" }}
-        animate={{ x: 0 }}
-        exit={{ x: "100%" }}
-        transition={{ type: "spring", damping: 26, stiffness: 260 }}
-        className="w-full max-w-sm bg-card border-l border-border/60 shadow-2xl flex flex-col h-full"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        className="w-full max-w-md bg-card border border-border/60 rounded-sm shadow-2xl"
+        style={{ boxShadow: "0 0 0 1px rgba(168,85,247,0.15), 0 24px 48px rgba(0,0,0,0.5)" }}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between p-3 border-b border-border/50">
-          <div>
-            <p className="text-sm font-semibold text-foreground">Edit Session</p>
-            <div className="flex items-center gap-1 mt-0.5">
-              <p className="text-[10px] text-muted-foreground font-mono truncate max-w-[140px]">{session.id}</p>
-              <button onClick={copyId} className="p-0.5 hover:bg-accent rounded-sm transition-colors">
-                {copied ? <Check className="w-2.5 h-2.5 text-green-400" /> : <Copy className="w-2.5 h-2.5 text-muted-foreground" />}
-              </button>
-            </div>
+        <div className="flex items-center justify-between p-2 border-b border-border/50">
+          <div className="flex items-center gap-2">
+            <Film className="w-4 h-4 text-primary" />
+            <span className="text-xs font-semibold text-foreground">Edit Session</span>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-accent rounded-sm transition-colors">
+          <button onClick={onClose} className="p-1 hover:bg-accent rounded-sm">
             <X className="w-4 h-4 text-muted-foreground" />
           </button>
         </div>
-
-        {/* Form */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-3">
-          {fields.map(f => (
-            <div key={f.key} className="space-y-1">
-              <label className="text-[10px] text-muted-foreground font-medium uppercase tracking-wide">{f.label}</label>
-              <input
-                type={f.type ?? "text"}
-                value={form[f.key as keyof typeof form]}
-                onChange={e => set(f.key, e.target.value)}
-                placeholder={f.placeholder}
-                className="w-full h-8 px-2.5 bg-background border border-border/60 rounded-sm text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary/40"
-              />
+        <div className="p-2 space-y-2 max-h-[70vh] overflow-y-auto">
+          {error && (
+            <div className="flex items-center gap-2 p-2 bg-destructive/10 border border-destructive/30 rounded-sm">
+              <AlertCircle className="w-3.5 h-3.5 text-destructive flex-shrink-0" />
+              <p className="text-xs text-destructive">{error}</p>
             </div>
-          ))}
+          )}
+          {/* Session ID read-only */}
+          <div>
+            <label className={labelCls}>Session ID (read-only)</label>
+            <div className="flex gap-1">
+              <input readOnly value={session.id} className={`${inputCls} font-mono text-[10px] opacity-60 flex-1`} />
+              <button onClick={() => navigator.clipboard.writeText(session.id)} className="px-2 h-8 border border-border/50 rounded-sm hover:bg-accent transition-colors">
+                <Copy className="w-3 h-3 text-muted-foreground" />
+              </button>
+            </div>
+          </div>
+          {form.poster && (
+            <div className="relative w-full aspect-video rounded-sm overflow-hidden border border-border/40">
+              <img src={form.poster} alt="" className="w-full h-full object-cover" />
+            </div>
+          )}
+          <div>
+            <label className={labelCls}>Title *</label>
+            <input className={inputCls} value={form.title} onChange={e => set("title", e.target.value)} placeholder="Video title" />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className={labelCls}>Quality</label>
+              <input className={inputCls} value={form.quality} onChange={e => set("quality", e.target.value)} placeholder="1080p" />
+            </div>
+            <div>
+              <label className={labelCls}>Duration</label>
+              <input className={inputCls} value={form.duration} onChange={e => set("duration", e.target.value)} placeholder="1:23:45" />
+            </div>
+            <div>
+              <label className={labelCls}>Size</label>
+              <input className={inputCls} value={form.size} onChange={e => set("size", e.target.value)} placeholder="1.2 GB" />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Expires At</label>
+            <input type="datetime-local" className={inputCls} value={form.expires_at} onChange={e => set("expires_at", e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls}>Stream URL</label>
+            <div className="relative">
+              <Play className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
+              <input className={`${inputCls} pl-6`} value={form.stream_url} onChange={e => set("stream_url", e.target.value)} placeholder="https://..." />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Download URL</label>
+            <div className="relative">
+              <Download className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
+              <input className={`${inputCls} pl-6`} value={form.download_url} onChange={e => set("download_url", e.target.value)} placeholder="https://..." />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Poster URL</label>
+            <div className="relative">
+              <ExternalLink className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
+              <input className={`${inputCls} pl-6`} value={form.poster} onChange={e => set("poster", e.target.value)} placeholder="https://..." />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Channel / Source URL</label>
+            <div className="relative">
+              <ExternalLink className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
+              <input className={`${inputCls} pl-6`} value={form.channel_url} onChange={e => set("channel_url", e.target.value)} placeholder="https://t.me/..." />
+            </div>
+          </div>
         </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-2 p-3 border-t border-border/50">
-          <button onClick={onClose} className="h-8 px-3 text-xs bg-muted/40 hover:bg-muted/60 border border-border/50 rounded-sm text-foreground transition-colors">
+        <div className="flex items-center justify-end gap-2 p-2 border-t border-border/50">
+          <button onClick={onClose} className="h-7 px-3 text-xs bg-muted/40 hover:bg-muted/60 border border-border/50 rounded-sm text-foreground transition-colors">
             Cancel
           </button>
-          <button
-            onClick={save}
-            disabled={loading}
-            className="h-8 px-4 text-xs bg-primary hover:bg-primary/90 rounded-sm text-primary-foreground flex items-center gap-1.5 transition-colors disabled:opacity-60"
-          >
-            {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-            {loading ? "Saving..." : "Save"}
-          </button>
+          <GlowButton size="sm" onClick={save} disabled={saving}>
+            {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+            {saving ? "Saving..." : "Save Changes"}
+          </GlowButton>
         </div>
       </motion.div>
     </div>
@@ -376,12 +344,7 @@ function EditDrawer({ session, onClose, onSaved }: EditDrawerProps) {
 
 // ─── Delete Modal ─────────────────────────────────────────────────────────────
 
-interface DeleteModalProps {
-  session: VideoSession
-  onClose: () => void
-  onDeleted: () => void
-}
-function DeleteModal({ session, onClose, onDeleted }: DeleteModalProps) {
+function DeleteModal({ session, onClose, onDeleted }: { session: VideoSession; onClose: () => void; onDeleted: () => void }) {
   const [loading, setLoading] = useState(false)
 
   const confirm = async () => {
@@ -392,7 +355,7 @@ function DeleteModal({ session, onClose, onDeleted }: DeleteModalProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-background/80 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 bg-background/80 backdrop-blur-sm">
       <motion.div
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -413,9 +376,12 @@ function DeleteModal({ session, onClose, onDeleted }: DeleteModalProps) {
             <p className="text-xs text-foreground font-medium line-clamp-2">{session.title}</p>
             <p className="text-[10px] text-muted-foreground mt-0.5 font-mono">{session.id}</p>
           </div>
+          <p className="text-xs text-muted-foreground">This session record will be permanently removed from the database.</p>
         </div>
-        <div className="flex items-center justify-end gap-2 p-3 border-t border-border/50">
-          <button onClick={onClose} className="h-7 px-3 text-xs bg-muted/40 hover:bg-muted/60 border border-border/50 rounded-sm text-foreground transition-colors">Cancel</button>
+        <div className="flex items-center justify-end gap-2 p-2 border-t border-border/50">
+          <button onClick={onClose} className="h-7 px-3 text-xs bg-muted/40 hover:bg-muted/60 border border-border/50 rounded-sm text-foreground transition-colors">
+            Cancel
+          </button>
           <button
             onClick={confirm}
             disabled={loading}
@@ -430,121 +396,118 @@ function DeleteModal({ session, onClose, onDeleted }: DeleteModalProps) {
   )
 }
 
-// ─── Bulk Delete Confirm ──────────────────────────────────────────────────────
+// ─── Sort Header ──────────────────────────────────────────────────────────────
 
-function BulkDeleteConfirm({ count, onClose, onConfirm, loading }: {
-  count: number; onClose: () => void; onConfirm: () => void; loading: boolean
+function SortTh({ label, field, sort, dir, onSort, className }: {
+  label: string; field: SortField; sort: SortField; dir: "asc" | "desc"
+  onSort: (f: SortField) => void; className?: string
 }) {
+  const active = sort === field
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-background/80 backdrop-blur-sm">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.96 }}
-        className="w-full max-w-sm bg-card border border-destructive/30 rounded-sm shadow-2xl p-4 space-y-4"
-      >
-        <div className="flex items-center gap-2">
-          <div className="p-2 bg-destructive/10 rounded-sm"><Trash2 className="w-4 h-4 text-destructive" /></div>
-          <div>
-            <p className="text-sm font-semibold text-foreground">Delete {count} sessions?</p>
-            <p className="text-[10px] text-muted-foreground">This action cannot be undone</p>
-          </div>
-        </div>
-        <div className="flex items-center justify-end gap-2">
-          <button onClick={onClose} className="h-7 px-3 text-xs bg-muted/40 hover:bg-muted/60 border border-border/50 rounded-sm text-foreground transition-colors">Cancel</button>
-          <button onClick={onConfirm} disabled={loading} className="h-7 px-3 text-xs bg-destructive hover:bg-destructive/90 rounded-sm text-white flex items-center gap-1.5 disabled:opacity-60">
-            {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-            {loading ? "Deleting..." : "Delete All"}
-          </button>
-        </div>
-      </motion.div>
-    </div>
+    <th
+      className={`text-left p-2 font-medium text-muted-foreground cursor-pointer hover:text-foreground select-none ${className ?? ""}`}
+      onClick={() => onSort(field)}
+    >
+      <div className="flex items-center gap-1">
+        {label}
+        <span className="text-[10px] opacity-50">
+          {active ? (dir === "asc" ? "↑" : "↓") : "↕"}
+        </span>
+      </div>
+    </th>
   )
 }
 
 // ─── Pagination ───────────────────────────────────────────────────────────────
 
-function Pagination({ page, totalPages, onPage }: {
-  page: number; totalPages: number; onPage: (p: number) => void
+function Pagination({ page, total_pages, count, limit, onPage, onLimit }: {
+  page: number; total_pages: number; count: number; limit: number
+  onPage: (p: number) => void; onLimit: (l: number) => void
 }) {
-  const pages: (number | "...")[] = []
-  if (totalPages <= 7) {
-    for (let i = 1; i <= totalPages; i++) pages.push(i)
+  const from = (page - 1) * limit + 1
+  const to   = Math.min(page * limit, count)
+
+  const pages: (number | "…")[] = []
+  if (total_pages <= 7) {
+    for (let i = 1; i <= total_pages; i++) pages.push(i)
   } else {
     pages.push(1)
-    if (page > 3) pages.push("...")
-    for (let i = Math.max(2, page - 1); i <= Math.min(totalPages - 1, page + 1); i++) pages.push(i)
-    if (page < totalPages - 2) pages.push("...")
-    pages.push(totalPages)
+    if (page > 3) pages.push("…")
+    for (let i = Math.max(2, page - 1); i <= Math.min(total_pages - 1, page + 1); i++) pages.push(i)
+    if (page < total_pages - 2) pages.push("…")
+    pages.push(total_pages)
   }
 
   return (
-    <div className="flex items-center gap-1">
-      <button onClick={() => onPage(1)} disabled={page === 1} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
-        <ChevronsLeft className="w-3.5 h-3.5" />
-      </button>
-      <button onClick={() => onPage(page - 1)} disabled={page === 1} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
-        <ChevronLeft className="w-3.5 h-3.5" />
-      </button>
-      {pages.map((p, i) =>
-        p === "..." ? (
-          <span key={`e${i}`} className="px-1 text-xs text-muted-foreground">…</span>
-        ) : (
-          <button
-            key={p}
-            onClick={() => onPage(p as number)}
-            className={`w-7 h-7 text-xs rounded-sm transition-colors ${
-              page === p ? "bg-primary text-primary-foreground" : "hover:bg-accent text-foreground"
-            }`}
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-border/30">
+      <div className="flex items-center gap-2">
+        <span className="text-[10px] text-muted-foreground">Rows per page</span>
+        <div className="relative">
+          <select
+            value={limit}
+            onChange={e => { onLimit(Number(e.target.value)); onPage(1) }}
+            className="h-7 pl-2 pr-6 text-xs bg-card border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground appearance-none cursor-pointer"
           >
-            {p}
-          </button>
-        )
-      )}
-      <button onClick={() => onPage(page + 1)} disabled={page === totalPages} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
-        <ChevronRight className="w-3.5 h-3.5" />
-      </button>
-      <button onClick={() => onPage(totalPages)} disabled={page === totalPages} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
-        <ChevronsRight className="w-3.5 h-3.5" />
-      </button>
+            {[10, 25, 50, 100].map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground pointer-events-none" />
+        </div>
+        <span className="text-[10px] text-muted-foreground">{count > 0 ? `${from}–${to} of ${count}` : "0 results"}</span>
+      </div>
+      <div className="flex items-center gap-1">
+        <button onClick={() => onPage(1)} disabled={page === 1} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
+          <ChevronsLeft className="w-3.5 h-3.5 text-muted-foreground" />
+        </button>
+        <button onClick={() => onPage(page - 1)} disabled={page === 1} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
+          <ChevronLeft className="w-3.5 h-3.5 text-muted-foreground" />
+        </button>
+        {pages.map((p, i) =>
+          p === "…" ? (
+            <span key={`e${i}`} className="px-1 text-xs text-muted-foreground">…</span>
+          ) : (
+            <button
+              key={p}
+              onClick={() => onPage(p as number)}
+              className={`w-6 h-6 text-[11px] rounded-sm transition-colors ${p === page ? "bg-primary text-primary-foreground" : "hover:bg-accent text-muted-foreground"}`}
+            >
+              {p}
+            </button>
+          )
+        )}
+        <button onClick={() => onPage(page + 1)} disabled={page === total_pages} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
+          <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+        </button>
+        <button onClick={() => onPage(total_pages)} disabled={page === total_pages} className="p-1 rounded-sm hover:bg-accent disabled:opacity-30 transition-colors">
+          <ChevronsRight className="w-3.5 h-3.5 text-muted-foreground" />
+        </button>
+      </div>
     </div>
   )
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-const FILTER_LABELS: { key: FilterType; label: string }[] = [
-  { key: "all",     label: "All" },
-  { key: "active",  label: "Active" },
-  { key: "expired", label: "Expired" },
-  { key: "today",   label: "Today" },
-]
-
-const PER_PAGE_OPTIONS = [10, 25, 50, 100]
-
 export default function ConvertedVideosPage() {
-  const [sessions, setSessions]             = useState<VideoSession[]>([])
-  const [stats, setStats]                   = useState<Stats>({ total: 0, active: 0, expired: 0, today_created: 0, unique_users: 0 })
-  const [totalCount, setTotalCount]         = useState(0)
-  const [totalPages, setTotalPages]         = useState(1)
-  const [loading, setLoading]               = useState(true)
-
-  const [search, setSearch]                 = useState("")
+  const [sessions,    setSessions]    = useState<VideoSession[]>([])
+  const [stats,       setStats]       = useState<Stats>({ total: 0, active: 0, expired: 0, today_created: 0, unique_users: 0 })
+  const [loading,     setLoading]     = useState(true)
+  const [search,      setSearch]      = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
-  const [filter, setFilter]                 = useState<FilterType>("all")
-  const [sortField, setSortField]           = useState<SortField>("created_at")
-  const [sortDir, setSortDir]               = useState<"asc" | "desc">("desc")
-  const [page, setPage]                     = useState(1)
-  const [perPage, setPerPage]               = useState(25)
+  const [filter,      setFilter]      = useState<FilterType>("all")
+  const [sort,        setSort]        = useState<SortField>("created_at")
+  const [dir,         setDir]         = useState<"asc" | "desc">("desc")
+  const [page,        setPage]        = useState(1)
+  const [limit,       setLimit]       = useState(25)
+  const [count,       setCount]       = useState(0)
+  const [totalPages,  setTotalPages]  = useState(1)
+  const [viewMode,    setViewMode]    = useState<ViewMode>("table")
+  const [selected,    setSelected]    = useState<string[]>([])
+  const [editSession, setEditSession] = useState<VideoSession | null>(null)
+  const [deleteSession, setDeleteSession] = useState<VideoSession | null>(null)
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null)
 
-  const [selected, setSelected]             = useState<string[]>([])
-  const [editSession, setEditSession]       = useState<VideoSession | null>(null)
-  const [deleteSession, setDeleteSession]   = useState<VideoSession | null>(null)
-  const [showBulkConfirm, setShowBulkConfirm] = useState(false)
-  const [bulkDeleting, setBulkDeleting]     = useState(false)
-  const [toast, setToast]                   = useState<{ msg: string; type: "success" | "error" } | null>(null)
-
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const showToast = (msg: string, type: "success" | "error" = "success") => {
     setToast({ msg, type })
@@ -553,389 +516,466 @@ export default function ConvertedVideosPage() {
 
   // Debounce search
   useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => {
+    if (searchRef.current) clearTimeout(searchRef.current)
+    searchRef.current = setTimeout(() => {
       setDebouncedSearch(search)
       setPage(1)
     }, 350)
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
+    return () => { if (searchRef.current) clearTimeout(searchRef.current) }
   }, [search])
 
-  const loadData = useCallback(async () => {
+  const load = useCallback(async () => {
     setLoading(true)
-    try {
-      const params = new URLSearchParams({
-        page:   String(page),
-        limit:  String(perPage),
-        sort:   sortField,
-        dir:    sortDir,
-        filter,
-        search: debouncedSearch,
-      })
-      const res  = await fetch(`/api/video-sessions?${params}`)
-      const json = await res.json() as ApiResponse
-      if (!json.ok) throw new Error(json.error ?? "Failed to load sessions")
-      setSessions(json.sessions)
-      setStats(json.stats)
-      setTotalCount(json.count)
-      setTotalPages(json.total_pages)
-      setSelected([])
-    } catch (e: unknown) {
-      showToast((e as Error).message, "error")
-    } finally {
+    const params = new URLSearchParams({
+      page:   String(page),
+      limit:  String(limit),
+      sort,
+      dir,
+      filter,
+      search: debouncedSearch,
+    })
+    const res  = await fetch(`/api/video-sessions?${params}`)
+    const data: ApiResponse = await res.json()
+    if (!data.ok) {
+      showToast("Failed to load sessions: " + (data.error ?? "Unknown error"), "error")
       setLoading(false)
+      return
     }
-  }, [page, perPage, sortField, sortDir, filter, debouncedSearch])
+    setSessions(data.sessions)
+    setStats(data.stats)
+    setCount(data.count)
+    setTotalPages(data.total_pages)
+    setLoading(false)
+  }, [page, limit, sort, dir, filter, debouncedSearch])
 
-  useEffect(() => { loadData() }, [loadData])
+  useEffect(() => { load() }, [load])
 
-  // Sort toggle
-  const handleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortDir(d => d === "asc" ? "desc" : "asc")
-    } else {
-      setSortField(field)
-      setSortDir("desc")
-    }
+  const handleSort = (f: SortField) => {
+    if (sort === f) setDir(d => d === "asc" ? "desc" : "asc")
+    else { setSort(f); setDir("desc") }
     setPage(1)
   }
 
-  // Select
   const toggleSelect = (id: string) =>
     setSelected(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])
   const selectAll = () =>
     setSelected(selected.length === sessions.length ? [] : sessions.map(s => s.id))
 
-  // Bulk delete
   const handleBulkDelete = async () => {
+    if (!selected.length) return
     setBulkDeleting(true)
-    await fetch(`/api/video-sessions?ids=${selected.join(",")}`, { method: "DELETE" })
+    const res = await fetch(`/api/video-sessions?ids=${selected.join(",")}`, { method: "DELETE" })
     setBulkDeleting(false)
-    setShowBulkConfirm(false)
-    showToast(`${selected.length} sessions deleted`)
-    loadData()
+    if (!res.ok) { showToast("Bulk delete failed", "error"); return }
+    showToast(`Deleted ${selected.length} session${selected.length > 1 ? "s" : ""}`)
+    setSelected([])
+    load()
   }
 
-  const handleDeleted = () => {
-    setDeleteSession(null)
-    showToast("Session deleted")
-    loadData()
-  }
-
-  const handleSaved = (updated: VideoSession) => {
-    setSessions(p => p.map(s => s.id === updated.id ? updated : s))
-    setEditSession(null)
-    showToast("Session updated")
-  }
-
-  const from = (page - 1) * perPage + 1
-  const to   = Math.min(page * perPage, totalCount)
-
-  const statCards = [
-    { icon: Film,         label: "Total Sessions",  value: stats.total,         color: "text-primary" },
-    { icon: CheckCircle2, label: "Active",           value: stats.active,        color: "text-green-400" },
-    { icon: X,            label: "Expired",          value: stats.expired,       color: "text-red-400" },
-    { icon: Calendar,     label: "Today Created",    value: stats.today_created, color: "text-amber-400" },
-    { icon: User,         label: "Unique Users",     value: stats.unique_users,  color: "text-purple-400" },
+  const FILTER_TABS: { key: FilterType; label: string; count: number }[] = [
+    { key: "all",     label: "All",     count: stats.total },
+    { key: "active",  label: "Active",  count: stats.active },
+    { key: "expired", label: "Expired", count: stats.expired },
+    { key: "today",   label: "Today",   count: stats.today_created },
   ]
 
   return (
-    <div className="p-2 sm:p-4 space-y-3 max-w-full overflow-x-hidden">
+    <div className="p-2 space-y-2">
 
-      {/* ── Stats ──────────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-        {statCards.map(s => <StatCard key={s.label} {...s} />)}
-      </div>
-
-      {/* ── Toolbar ────────────────────────────────────────────────────────── */}
-      <div className="bg-card border border-border/50 rounded-sm p-2 space-y-2">
-        {/* Search */}
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-          <input
-            value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1) }}
-            placeholder="Search by title, session ID, user ID..."
-            className="w-full h-8 pl-8 pr-3 bg-background border border-border/60 rounded-sm text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-primary/40"
-          />
-          {search && (
-            <button onClick={() => { setSearch(""); setPage(1) }} className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 hover:bg-accent rounded-sm">
-              <X className="w-3 h-3 text-muted-foreground" />
-            </button>
-          )}
-        </div>
-
-        {/* Filter tabs + actions row */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1 flex-wrap">
-            {FILTER_LABELS.map(f => (
-              <button
-                key={f.key}
-                onClick={() => { setFilter(f.key); setPage(1) }}
-                className={`h-6 px-2.5 text-[10px] font-medium rounded-sm transition-colors ${
-                  filter === f.key
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted/40 text-muted-foreground hover:bg-muted/70 border border-border/40"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1.5 ml-auto">
-            {selected.length > 0 && (
-              <button
-                onClick={() => setShowBulkConfirm(true)}
-                className="h-7 px-2.5 text-[10px] bg-destructive/10 hover:bg-destructive/20 border border-destructive/30 text-destructive rounded-sm flex items-center gap-1.5 transition-colors"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete {selected.length}
-              </button>
-            )}
-            <button
-              onClick={loadData}
-              className="p-1.5 hover:bg-accent rounded-sm transition-colors border border-border/50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-muted-foreground ${loading ? "animate-spin" : ""}`} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Table ──────────────────────────────────────────────────────────── */}
-      <div className="bg-card border border-border/50 rounded-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-border/50 bg-muted/20">
-                <th className="p-2 w-8 text-left">
-                  <input
-                    type="checkbox"
-                    checked={selected.length === sessions.length && sessions.length > 0}
-                    onChange={selectAll}
-                    className="w-3.5 h-3.5 accent-primary"
-                  />
-                </th>
-                <th
-                  className="p-2 text-left text-muted-foreground font-medium cursor-pointer hover:text-foreground transition-colors"
-                  onClick={() => handleSort("title")}
-                >
-                  Video <SortIcon field="title" current={sortField} dir={sortDir} />
-                </th>
-                <th
-                  className="p-2 text-left text-muted-foreground font-medium hidden sm:table-cell cursor-pointer hover:text-foreground transition-colors"
-                  onClick={() => handleSort("user_telegram_id")}
-                >
-                  User ID <SortIcon field="user_telegram_id" current={sortField} dir={sortDir} />
-                </th>
-                <th className="p-2 text-left text-muted-foreground font-medium hidden md:table-cell">
-                  Info
-                </th>
-                <th
-                  className="p-2 text-left text-muted-foreground font-medium hidden sm:table-cell cursor-pointer hover:text-foreground transition-colors"
-                  onClick={() => handleSort("expires_at")}
-                >
-                  Status <SortIcon field="expires_at" current={sortField} dir={sortDir} />
-                </th>
-                <th
-                  className="p-2 text-left text-muted-foreground font-medium hidden md:table-cell cursor-pointer hover:text-foreground transition-colors"
-                  onClick={() => handleSort("created_at")}
-                >
-                  Created <SortIcon field="created_at" current={sortField} dir={sortDir} />
-                </th>
-                <th className="p-2 w-8" />
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                Array.from({ length: 8 }).map((_, i) => <SkeletonRow key={i} />)
-              ) : sessions.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-16 text-center">
-                    <Film className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">No converted video sessions found</p>
-                    {(search || filter !== "all") && (
-                      <button
-                        onClick={() => { setSearch(""); setFilter("all"); setPage(1) }}
-                        className="mt-2 text-[11px] text-primary hover:underline"
-                      >
-                        Clear filters
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                sessions.map(session => (
-                  <tr
-                    key={session.id}
-                    className={`border-b border-border/30 hover:bg-muted/10 transition-colors ${
-                      selected.includes(session.id) ? "bg-primary/5" : ""
-                    }`}
-                  >
-                    {/* Checkbox */}
-                    <td className="p-2">
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(session.id)}
-                        onChange={() => toggleSelect(session.id)}
-                        className="w-3.5 h-3.5 accent-primary"
-                      />
-                    </td>
-
-                    {/* Video thumbnail + title */}
-                    <td className="p-2 max-w-[180px]">
-                      <div className="flex items-center gap-2">
-                        <div className="w-16 h-10 bg-muted/40 rounded-sm overflow-hidden flex-shrink-0 relative">
-                          {session.poster ? (
-                            <img src={session.poster} alt={session.title} className="w-full h-full object-cover" />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center">
-                              <Film className="w-4 h-4 text-muted-foreground/30" />
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-medium text-foreground leading-snug line-clamp-2">{session.title}</p>
-                          <p className="text-[9px] text-muted-foreground font-mono truncate mt-0.5">{session.id.slice(0, 12)}…</p>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* User ID */}
-                    <td className="p-2 hidden sm:table-cell">
-                      {session.user_telegram_id ? (
-                        <span className="font-mono text-[10px] text-muted-foreground bg-muted/30 px-1.5 py-0.5 rounded-sm">
-                          {session.user_telegram_id}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] text-muted-foreground/30">—</span>
-                      )}
-                    </td>
-
-                    {/* Info badges */}
-                    <td className="p-2 hidden md:table-cell">
-                      <div className="flex flex-wrap gap-1">
-                        {session.quality && (
-                          <span className="text-[9px] px-1 py-0.5 rounded-sm bg-purple-500/10 text-purple-400 border border-purple-500/15">
-                            {session.quality}
-                          </span>
-                        )}
-                        {session.duration && (
-                          <span className="flex items-center gap-0.5 text-[9px] px-1 py-0.5 rounded-sm bg-muted/30 text-muted-foreground">
-                            <Clock className="w-2.5 h-2.5" />{session.duration}
-                          </span>
-                        )}
-                        {session.size && (
-                          <span className="flex items-center gap-0.5 text-[9px] px-1 py-0.5 rounded-sm bg-muted/30 text-muted-foreground">
-                            <HardDrive className="w-2.5 h-2.5" />{session.size}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Status */}
-                    <td className="p-2 hidden sm:table-cell">
-                      <ExpiryBadge expires_at={session.expires_at} />
-                    </td>
-
-                    {/* Created */}
-                    <td className="p-2 hidden md:table-cell">
-                      <div>
-                        <p className="text-[10px] text-foreground">{fmtDate(session.created_at)}</p>
-                        <p className="text-[9px] text-muted-foreground">{fmtTime(session.created_at)}</p>
-                      </div>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="p-2">
-                      <EllipsisPopup
-                        session={session}
-                        onEdit={setEditSession}
-                        onDelete={setDeleteSession}
-                      />
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* ── Pagination bar ──────────────────────────────────────────────── */}
-        {!loading && totalCount > 0 && (
-          <div className="flex items-center justify-between px-3 py-2 border-t border-border/40 gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-muted-foreground">
-                {from}–{to} of {totalCount}
-              </span>
-              <div className="flex items-center gap-1">
-                <span className="text-[10px] text-muted-foreground">Rows:</span>
-                <select
-                  value={perPage}
-                  onChange={e => { setPerPage(Number(e.target.value)); setPage(1) }}
-                  className="h-6 px-1 bg-background border border-border/60 rounded-sm text-[10px] text-foreground focus:outline-none focus:ring-1 focus:ring-primary/40"
-                >
-                  {PER_PAGE_OPTIONS.map(n => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <Pagination page={page} totalPages={totalPages} onPage={setPage} />
-          </div>
-        )}
-      </div>
-
-      {/* ── Modals ─────────────────────────────────────────────────────────── */}
-      <AnimatePresence>
-        {editSession && (
-          <EditDrawer
-            key="edit"
-            session={editSession}
-            onClose={() => setEditSession(null)}
-            onSaved={handleSaved}
-          />
-        )}
-        {deleteSession && (
-          <DeleteModal
-            key="delete"
-            session={deleteSession}
-            onClose={() => setDeleteSession(null)}
-            onDeleted={handleDeleted}
-          />
-        )}
-        {showBulkConfirm && (
-          <BulkDeleteConfirm
-            key="bulk"
-            count={selected.length}
-            onClose={() => setShowBulkConfirm(false)}
-            onConfirm={handleBulkDelete}
-            loading={bulkDeleting}
-          />
-        )}
-      </AnimatePresence>
-
-      {/* ── Toast ──────────────────────────────────────────────────────────── */}
+      {/* Toast */}
       <AnimatePresence>
         {toast && (
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] flex items-center gap-2 px-4 py-2.5 rounded-sm shadow-2xl border text-xs font-medium ${
-              toast.type === "error"
-                ? "bg-destructive/10 border-destructive/30 text-destructive"
-                : "bg-green-500/10 border-green-500/30 text-green-400"
+            exit={{ opacity: 0, y: -8 }}
+            className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3 py-2 rounded-sm text-xs font-medium shadow-lg border ${
+              toast.type === "success"
+                ? "bg-green-500/10 border-green-500/30 text-green-400"
+                : "bg-destructive/10 border-destructive/30 text-destructive"
             }`}
           >
-            {toast.type === "error"
-              ? <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-              : <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />}
+            {toast.type === "success" ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
             {toast.msg}
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Edit Modal */}
+      <AnimatePresence>
+        {editSession && (
+          <EditModal
+            session={editSession}
+            onClose={() => setEditSession(null)}
+            onSaved={() => { setEditSession(null); showToast("Session updated"); load() }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Delete Modal */}
+      <AnimatePresence>
+        {deleteSession && (
+          <DeleteModal
+            session={deleteSession}
+            onClose={() => setDeleteSession(null)}
+            onDeleted={() => { setDeleteSession(null); showToast("Session deleted"); load() }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Stats strip */}
+      <motion.div
+        className="grid grid-cols-4 gap-2"
+        initial={{ opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+      >
+        {[
+          { label: "Total Sessions", value: stats.total,         icon: Clapperboard, color: "text-primary" },
+          { label: "Active",         value: stats.active,        icon: CheckCircle2, color: "text-green-400" },
+          { label: "Today Created",  value: stats.today_created, icon: Clock,        color: "text-yellow-400" },
+          { label: "Unique Users",   value: stats.unique_users,  icon: Users,        color: "text-cyan-400" },
+        ].map(stat => (
+          <div key={stat.label} className="p-2 bg-card border border-border/50 rounded-sm flex items-center gap-2">
+            <stat.icon className={`w-4 h-4 flex-shrink-0 ${stat.color}`} />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground leading-none">{loading ? "–" : stat.value}</p>
+              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">{stat.label}</p>
+            </div>
+          </div>
+        ))}
+      </motion.div>
+
+      {/* Toolbar */}
+      <motion.div
+        className="flex flex-col sm:flex-row gap-2"
+        initial={{ opacity: 0, y: -6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.05 }}
+      >
+        {/* Search */}
+        <div className="relative flex-1">
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search title, session ID, user ID..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full h-8 pl-7 pr-3 text-xs bg-card border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
+          />
+          {search && (
+            <button onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2">
+              <X className="w-3.5 h-3.5 text-muted-foreground hover:text-foreground" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Filter dropdown */}
+          <div className="relative">
+            <select
+              value={filter}
+              onChange={e => { setFilter(e.target.value as FilterType); setPage(1) }}
+              className="h-8 pl-2 pr-6 text-xs bg-card border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground appearance-none cursor-pointer"
+            >
+              {FILTER_TABS.map(f => (
+                <option key={f.key} value={f.key}>{f.label} ({f.count})</option>
+              ))}
+            </select>
+            <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground pointer-events-none" />
+          </div>
+
+          {/* View toggle */}
+          <div className="flex border border-border/50 rounded-sm overflow-hidden">
+            {(["table", "grid"] as ViewMode[]).map(mode => (
+              <button
+                key={mode}
+                onClick={() => setViewMode(mode)}
+                className={`p-1.5 transition-colors ${viewMode === mode ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {mode === "grid" ? <Grid3X3 className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}
+              </button>
+            ))}
+          </div>
+
+          {/* Refresh */}
+          <button
+            onClick={load}
+            className="p-1.5 border border-border/50 rounded-sm text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+      </motion.div>
+
+      {/* Bulk action bar */}
+      <AnimatePresence>
+        {selected.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            className="flex items-center gap-2 p-2 bg-primary/8 border border-primary/25 rounded-sm"
+          >
+            <span className="text-xs text-foreground font-medium">{selected.length} selected</span>
+            <div className="flex-1" />
+            <button
+              onClick={handleBulkDelete}
+              disabled={bulkDeleting}
+              className="h-7 px-2 text-xs bg-destructive/10 hover:bg-destructive/20 border border-destructive/25 rounded-sm text-destructive flex items-center gap-1.5 transition-colors disabled:opacity-60"
+            >
+              {bulkDeleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+              Delete
+            </button>
+            <button onClick={() => setSelected([])} className="p-1 hover:bg-accent rounded-sm transition-colors">
+              <X className="w-3.5 h-3.5 text-muted-foreground" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Result count */}
+      {!loading && (
+        <p className="text-[10px] text-muted-foreground">
+          Showing {sessions.length > 0 ? `${(page - 1) * limit + 1}–${Math.min(page * limit, count)}` : "0"} of {count} sessions
+          {debouncedSearch && ` for "${debouncedSearch}"`}
+        </p>
+      )}
+
+      {/* ── TABLE VIEW ─────────────────────────────────────────────────────── */}
+      {viewMode === "table" && (
+        <motion.div
+          className="rounded-sm bg-card border border-border/50 overflow-visible"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.1 }}
+        >
+          <div className="overflow-x-auto overflow-y-visible">
+            <table className="w-full text-xs min-w-[640px]">
+              <thead>
+                <tr className="border-b border-border/50 bg-muted/20">
+                  <th className="w-8 p-2">
+                    <input
+                      type="checkbox"
+                      checked={sessions.length > 0 && selected.length === sessions.length}
+                      onChange={selectAll}
+                      className="rounded-sm cursor-pointer"
+                    />
+                  </th>
+                  <th className="text-left p-2 font-medium text-muted-foreground">Video</th>
+                  <SortTh label="User ID"  field="user_telegram_id" sort={sort} dir={dir} onSort={handleSort} className="hidden sm:table-cell" />
+                  <SortTh label="Quality"  field="size"             sort={sort} dir={dir} onSort={handleSort} className="hidden md:table-cell" />
+                  <SortTh label="Expires"  field="expires_at"       sort={sort} dir={dir} onSort={handleSort} className="hidden md:table-cell" />
+                  <SortTh label="Created"  field="created_at"       sort={sort} dir={dir} onSort={handleSort} className="hidden lg:table-cell" />
+                  <th className="w-10 p-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {loading
+                  ? Array.from({ length: 6 }).map((_, i) => <SkeletonRow key={i} />)
+                  : sessions.map((s, index) => (
+                    <motion.tr
+                      key={s.id}
+                      className="border-b border-border/25 last:border-0 hover:bg-accent/20 transition-colors"
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: index * 0.025 }}
+                    >
+                      <td className="p-2">
+                        <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggleSelect(s.id)} className="rounded-sm cursor-pointer" />
+                      </td>
+                      <td className="p-2">
+                        <div className="flex items-center gap-2">
+                          <div className="relative w-16 h-9 rounded-sm overflow-hidden flex-shrink-0 bg-muted/30">
+                            {s.poster
+                              ? <img src={s.poster} alt="" className="w-full h-full object-cover" />
+                              : <div className="w-full h-full flex items-center justify-center"><Film className="w-4 h-4 text-muted-foreground/50" /></div>
+                            }
+                            {s.duration && (
+                              <span className="absolute bottom-0.5 right-0.5 bg-black/80 text-[9px] px-0.5 rounded-[2px] text-white font-mono">
+                                {s.duration}
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-foreground font-medium truncate max-w-[160px] leading-snug">{s.title}</p>
+                            <p className="text-muted-foreground text-[10px] font-mono truncate max-w-[160px]">{s.id.slice(0, 12)}…</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="p-2 hidden sm:table-cell">
+                        <div className="flex items-center gap-1 text-muted-foreground">
+                          <User className="w-3 h-3" />
+                          <span className="font-mono text-[11px]">{s.user_telegram_id ?? "—"}</span>
+                        </div>
+                      </td>
+                      <td className="p-2 hidden md:table-cell">
+                        <div className="flex flex-col gap-0.5">
+                          {s.quality && <span className="text-[10px] text-foreground font-medium">{s.quality}</span>}
+                          {s.size    && <span className="text-[10px] text-muted-foreground flex items-center gap-0.5"><HardDrive className="w-2.5 h-2.5" />{s.size}</span>}
+                        </div>
+                      </td>
+                      <td className="p-2 hidden md:table-cell">
+                        <ExpiryBadge expires_at={s.expires_at} />
+                      </td>
+                      <td className="p-2 hidden lg:table-cell text-muted-foreground">{fmtDate(s.created_at)}</td>
+                      <td className="p-2">
+                        <EllipsisPopup session={s} onEdit={setEditSession} onDelete={setDeleteSession} />
+                      </td>
+                    </motion.tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+
+          {/* Empty state */}
+          {!loading && sessions.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="p-4 bg-muted/20 rounded-sm border border-border/40 mb-3">
+                <Film className="w-10 h-10 text-muted-foreground/40" />
+              </div>
+              <p className="text-sm font-medium text-foreground">No sessions found</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {debouncedSearch || filter !== "all" ? "Try adjusting your search or filters" : "Sessions will appear here after users convert Terabox links"}
+              </p>
+            </div>
+          )}
+
+          {/* Pagination */}
+          {count > 0 && (
+            <div className="p-2">
+              <Pagination
+                page={page}
+                total_pages={totalPages}
+                count={count}
+                limit={limit}
+                onPage={setPage}
+                onLimit={l => { setLimit(l); setPage(1) }}
+              />
+            </div>
+          )}
+        </motion.div>
+      )}
+
+      {/* ── GRID VIEW ──────────────────────────────────────────────────────── */}
+      {viewMode === "grid" && (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
+            {loading
+              ? Array.from({ length: 10 }).map((_, i) => (
+                <div key={i} className="rounded-sm bg-card border border-border/50 overflow-hidden">
+                  <div className="aspect-video bg-muted/30 animate-pulse" />
+                  <div className="p-2 space-y-1.5">
+                    <div className="h-3 bg-muted/40 rounded-sm animate-pulse" />
+                    <div className="h-2.5 w-2/3 bg-muted/40 rounded-sm animate-pulse" />
+                  </div>
+                </div>
+              ))
+              : sessions.map((s, index) => (
+                <motion.div
+                  key={s.id}
+                  className="group rounded-sm bg-card border border-border/50 overflow-hidden hover:border-primary/30 transition-all"
+                  whileHover={{ boxShadow: "0 0 12px rgba(168,85,247,0.12)" }}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.03 }}
+                >
+                  <div className="relative aspect-video bg-muted/30">
+                    {s.poster
+                      ? <img src={s.poster} alt="" className="w-full h-full object-cover" />
+                      : <div className="w-full h-full flex items-center justify-center"><Film className="w-6 h-6 text-muted-foreground/30" /></div>
+                    }
+                    {/* Hover overlay */}
+                    <div className="absolute inset-0 bg-background/70 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
+                      <button
+                        onClick={() => setEditSession(s)}
+                        className="p-1.5 bg-card/90 rounded-sm hover:bg-primary/20 hover:text-primary transition-colors"
+                        title="Edit"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                      </button>
+                      {s.stream_url && (
+                        <button
+                          onClick={() => window.open(s.stream_url!, "_blank")}
+                          className="p-1.5 bg-card/90 rounded-sm hover:bg-green-500/20 hover:text-green-400 transition-colors"
+                          title="Watch"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setDeleteSession(s)}
+                        className="p-1.5 bg-card/90 rounded-sm hover:bg-destructive/20 hover:text-destructive transition-colors"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {/* Badges */}
+                    {s.duration && (
+                      <span className="absolute bottom-1 right-1 bg-black/80 text-[9px] px-0.5 rounded-[2px] text-white font-mono">
+                        {s.duration}
+                      </span>
+                    )}
+                    <span className={`absolute top-1 left-1 px-1 py-0.5 rounded-[2px] text-[9px] font-medium ${
+                      isExpired(s.expires_at)
+                        ? "bg-red-500/85 text-white"
+                        : "bg-green-500/85 text-white"
+                    }`}>
+                      {isExpired(s.expires_at) ? "Expired" : "Active"}
+                    </span>
+                    {/* Checkbox */}
+                    <div className="absolute top-1 right-1">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(s.id)}
+                        onChange={() => toggleSelect(s.id)}
+                        className="rounded-sm cursor-pointer"
+                        onClick={e => e.stopPropagation()}
+                      />
+                    </div>
+                  </div>
+                  <div className="p-2">
+                    <p className="text-xs font-medium text-foreground line-clamp-2 leading-snug">{s.title}</p>
+                    <div className="flex items-center justify-between mt-1">
+                      <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                        {s.quality && <span>{s.quality}</span>}
+                        {s.size    && <><span>·</span><HardDrive className="w-2.5 h-2.5" /><span>{s.size}</span></>}
+                      </div>
+                      <EllipsisPopup session={s} onEdit={setEditSession} onDelete={setDeleteSession} />
+                    </div>
+                  </div>
+                </motion.div>
+              ))
+            }
+          </div>
+
+          {/* Grid empty state */}
+          {!loading && sessions.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <div className="p-4 bg-muted/20 rounded-sm border border-border/40 mb-3">
+                <Film className="w-10 h-10 text-muted-foreground/40" />
+              </div>
+              <p className="text-sm font-medium text-foreground">No sessions found</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {debouncedSearch || filter !== "all" ? "Try adjusting your search or filters" : "Sessions will appear here after users convert Terabox links"}
+              </p>
+            </div>
+          )}
+
+          {/* Grid pagination */}
+          {count > 0 && (
+            <Pagination
+              page={page}
+              total_pages={totalPages}
+              count={count}
+              limit={limit}
+              onPage={setPage}
+              onLimit={l => { setLimit(l); setPage(1) }}
+            />
+          )}
+        </>
+      )}
     </div>
   )
 }
