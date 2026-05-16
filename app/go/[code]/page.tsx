@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client"
 import { useAds } from "@/hooks/use-ads"
 import { AdGate } from "@/components/ad-gate"
 import { ExternalLink, Loader2, AlertCircle } from "lucide-react"
+import { openUrl } from "@/lib/tg-open"
 
 interface LinkData {
   id: string
@@ -90,19 +91,8 @@ export default function RedirectPage() {
   const handleContinue = () => {
     if (!linkData) return
     setRedirecting(true)
-    const url = linkData.destination_url
-
-    const tg = (window as unknown as {
-      Telegram?: { WebApp?: { openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void } }
-    }).Telegram?.WebApp
-
-    if (tg?.openLink) {
-      tg.openLink(url, { try_instant_view: false })
-      setTimeout(() => setRedirecting(false), 2000)
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer")
-      setTimeout(() => setRedirecting(false), 1000)
-    }
+    openUrl(linkData.destination_url)
+    setTimeout(() => setRedirecting(false), 2000)
   }
 
   if (loading || !adsChecked) return <RedirectSkeleton />
