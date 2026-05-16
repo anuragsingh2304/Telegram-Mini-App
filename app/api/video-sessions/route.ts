@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server"
+import { createClient, createServiceClient } from "@/lib/supabase/server"
 import { NextRequest, NextResponse } from "next/server"
 
 export const dynamic = "force-dynamic"
@@ -74,9 +74,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const supabase = await createClient()
+  const supabase = createServiceClient()
   const raw = req.nextUrl.searchParams.get("ids") ?? ""
-  const ids  = raw.split(",").map(id => id.trim()).filter(Boolean)
+  const ids = raw.split(",").map(id => id.trim()).filter(Boolean)
 
   if (!ids.length) {
     return NextResponse.json({ ok: false, error: "No IDs provided" }, { status: 400 })
@@ -96,7 +96,7 @@ export async function DELETE(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const supabase = await createClient()
+  const supabase = createServiceClient()
   const id = req.nextUrl.searchParams.get("id")
   if (!id) return NextResponse.json({ ok: false, error: "Missing id" }, { status: 400 })
   const body = await req.json()
