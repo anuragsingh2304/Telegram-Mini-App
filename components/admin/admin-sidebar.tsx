@@ -7,12 +7,9 @@ import { cn } from "@/lib/utils"
 import { createClient } from "@/lib/supabase/client"
 import {
   LayoutDashboard,
-  Video,
-  Upload,
   Users,
   Megaphone,
   Bot,
-  Clapperboard,
   Palette,
   LogOut,
   X,
@@ -24,19 +21,15 @@ import {
 } from "lucide-react"
 
 const menuItems = [
-  { icon: LayoutDashboard, label: "Dashboard",        href: "/admin" },
-  { icon: Video,           label: "Videos",           href: "/admin/videos" },
-  { icon: Clapperboard,    label: "Converted Videos", href: "/admin/converted-videos" },
-  { icon: Upload,          label: "Upload",           href: "/admin/upload" },
-  { icon: Users,           label: "Channels",         href: "/admin/channels" },
-  { icon: Send,            label: "Broadcast",        href: "/admin/broadcast" },
-  { icon: UserPlus,        label: "Sponsor",          href: "/admin/sponsor" },
-  { icon: Link2,           label: "Link Shortener",   href: "/admin/links" },
-  { icon: Megaphone,       label: "Ads Settings",     href: "/admin/ads" },
-  { icon: Bot,             label: "Bot Settings",     href: "/admin/bot" },
-  { icon: Users,           label: "Telegram Users",   href: "/admin/telegram-users" },
-  { icon: Settings,        label: "Settings",         href: "/admin/settings" },
-  { icon: Palette,         label: "Themes",           href: "/admin/themes" },
+  { icon: LayoutDashboard, label: "Dashboard",      href: "/admin" },
+  { icon: Send,            label: "Broadcast",      href: "/admin/broadcast" },
+  { icon: UserPlus,        label: "Sponsor",        href: "/admin/sponsor" },
+  { icon: Link2,           label: "Link Shortener", href: "/admin/links" },
+  { icon: Megaphone,       label: "Ads Settings",   href: "/admin/ads" },
+  { icon: Bot,             label: "Bot Settings",   href: "/admin/bot" },
+  { icon: Users,           label: "Telegram Users", href: "/admin/telegram-users" },
+  { icon: Settings,        label: "Settings",       href: "/admin/settings" },
+  { icon: Palette,         label: "Themes",         href: "/admin/themes" },
 ]
 
 interface AdminSidebarProps {
@@ -109,9 +102,9 @@ export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCol
                     transition={{ type: "spring", stiffness: 500, damping: 30 }}
                   />
                 )}
-                <item.icon className={cn("w-[22px] h-[22px] shrink-0 relative z-10", isActive && "text-primary")} />
+                <item.icon className={cn("w-[18px] h-[18px] shrink-0 relative z-10", isActive && "text-primary")} />
                 {!isCollapsed && (
-                  <span className="text-[18px] font-medium leading-none relative z-10 truncate">{item.label}</span>
+                  <span className="text-[15px] font-medium leading-none relative z-10 truncate">{item.label}</span>
                 )}
                 {isActive && !isCollapsed && (
                   <div className="absolute left-0 top-1/2 -translate-y-1/2 w-0.5 h-4 bg-primary rounded-full" />
@@ -133,8 +126,8 @@ export function AdminSidebar({ isOpen, onClose, isCollapsed = false, onToggleCol
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}
         >
-          <LogOut className="w-[22px] h-[22px]" />
-          {!isCollapsed && <span className="text-[18px] font-medium">Logout</span>}
+          <LogOut className="w-[18px] h-[18px]" />
+          {!isCollapsed && <span className="text-[15px] font-medium">Logout</span>}
         </motion.button>
       </div>
     </div>
