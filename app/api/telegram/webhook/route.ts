@@ -74,6 +74,7 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
   bot_username: string
   mini_app_url: string
   web_app_url: string
+  terabox_api_key: string | null
 } | null> {
   const { data: botData } = await supabase
     .from("bot_settings")
@@ -87,7 +88,7 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
 
   const { data: appData } = await supabase
     .from("app_settings")
-    .select("welcome_message")
+    .select("welcome_message, terabox_api_key")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
@@ -107,11 +108,12 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
   }
 
   return {
-    token:        botData.bot_token,
-    bot_username: botUsername,
-    mini_app_url: botData.mini_app_url || "",
-    web_app_url:  webAppUrl,
-    welcome:      appData?.welcome_message || "Welcome! You have successfully started the bot.",
+    token:           botData.bot_token,
+    bot_username:    botUsername,
+    mini_app_url:    botData.mini_app_url || "",
+    web_app_url:     webAppUrl,
+    welcome:         appData?.welcome_message || "Welcome! You have successfully started the bot.",
+    terabox_api_key: appData?.terabox_api_key ?? null,
   }
 }
 
@@ -577,7 +579,7 @@ export async function POST(req: Request) {
 
       for (const teraUrl of teraUrls) {
         try {
-          const result = await resolveTeraboxLink(teraUrl)
+          const result = await resolveTeraboxLink(teraUrl, config.terabox_api_key)
 
           if (result.status !== "success" || !result.list?.length) {
             await sendMessage(

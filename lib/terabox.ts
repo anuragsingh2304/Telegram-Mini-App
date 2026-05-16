@@ -3,7 +3,9 @@
 // Detection is path-first — no domain list required.
 
 const TERABOX_API_URL = "https://xapiverse.com/api/terabox-pro"
-const TERABOX_API_KEY = "sk_d90a0523e5a7209c00ee8da2fec3730e"
+
+// Fallback key (used only if none is stored in DB)
+const TERABOX_API_KEY_FALLBACK = "sk_d90a0523e5a7209c00ee8da2fec3730e"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface TeraboxFile {
@@ -70,12 +72,15 @@ export function extractAllTeraboxUrls(text: string): string[] {
 }
 
 // ── Call the xAPIverse Terabox Pro API ────────────────────────────────────────
-export async function resolveTeraboxLink(url: string): Promise<TeraboxApiResponse> {
+// apiKey: pass the key stored in DB (app_settings.terabox_api_key).
+//         Falls back to the hardcoded dev key if none provided.
+export async function resolveTeraboxLink(url: string, apiKey?: string | null): Promise<TeraboxApiResponse> {
+  const key = apiKey?.trim() || TERABOX_API_KEY_FALLBACK
   const res = await fetch(TERABOX_API_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "xAPIverse-Key": TERABOX_API_KEY,
+      "xAPIverse-Key": key,
     },
     body: JSON.stringify({ url }),
   })

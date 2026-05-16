@@ -13,6 +13,7 @@ import {
   Clock,
   Save,
   Eye,
+  EyeOff,
   Zap,
   Gift,
   Check,
@@ -28,6 +29,7 @@ import {
   RefreshCw,
   DollarSign,
   TrendingUp,
+  Key,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 
@@ -61,6 +63,8 @@ export default function SettingsPage() {
   const [premiumEnabled, setPremiumEnabled] = useState(true)
   const [cpmRate, setCpmRate] = useState<number>(1.0)
   const [cpmSettingsId, setCpmSettingsId] = useState<string | null>(null)
+  const [teraboxApiKey, setTeraboxApiKey] = useState<string>("")
+  const [showTeraboxKey, setShowTeraboxKey] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null)
@@ -87,6 +91,7 @@ export default function SettingsPage() {
         setWelcomeMessage(data.welcome_message ?? welcomeMessage)
         setDailyLimit(data.daily_limit ?? 10)
         setLimitMessage(data.limit_message ?? limitMessage)
+        setTeraboxApiKey(data.terabox_api_key ?? "")
         if (data.premium_plans && Array.isArray(data.premium_plans)) {
           setPlans(prev => prev.map(plan => {
             const saved = data.premium_plans.find((p: { id?: string; duration?: string }) =>
@@ -119,11 +124,12 @@ export default function SettingsPage() {
     if (!user) { setSaving(false); return }
 
     const payload = {
-      welcome_message: welcomeMessage,
-      daily_limit: dailyLimit,
-      limit_message: limitMessage,
-      premium_plans: plans.map(p => ({ id: p.id, duration: p.duration, months: p.months, price: p.price })),
-      user_id: user.id,
+      welcome_message:  welcomeMessage,
+      daily_limit:      dailyLimit,
+      limit_message:    limitMessage,
+      terabox_api_key:  teraboxApiKey.trim() || null,
+      premium_plans:    plans.map(p => ({ id: p.id, duration: p.duration, months: p.months, price: p.price })),
+      user_id:          user.id,
     }
 
     let error
@@ -392,6 +398,63 @@ export default function SettingsPage() {
                   </motion.div>
                 )}
               </AnimatePresence>
+            </SettingsCard>
+          </motion.div>
+
+          {/* TeraBox API Key */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.10 }}>
+            <SettingsCard
+              title="TeraBox API Key"
+              description="xAPIverse API key used to resolve TeraBox share links into streamable/downloadable URLs"
+              icon={<Key className="w-4 h-4 text-blue-400" />}
+            >
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[10px] text-muted-foreground mb-1 block">API Key (xAPIverse)</label>
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Input
+                        type={showTeraboxKey ? "text" : "password"}
+                        value={teraboxApiKey}
+                        onChange={(e) => setTeraboxApiKey(e.target.value)}
+                        placeholder="sk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                        className="h-8 text-xs bg-background border-border/50 pr-8 font-mono"
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowTeraboxKey(v => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        aria-label={showTeraboxKey ? "Hide key" : "Show key"}
+                      >
+                        {showTeraboxKey
+                          ? <EyeOff className="w-3.5 h-3.5" />
+                          : <Eye className="w-3.5 h-3.5" />
+                        }
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="p-2 bg-blue-500/5 border border-blue-500/20 rounded-sm space-y-1">
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    Get your API key from{" "}
+                    <a href="https://xapiverse.com" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline underline-offset-2">
+                      xapiverse.com
+                    </a>
+                    . This key is used by the Telegram bot and the web player to fetch direct stream and download links from TeraBox share URLs.
+                  </p>
+                  {teraboxApiKey.trim() && (
+                    <p className="text-[10px] font-medium text-green-400 flex items-center gap-1">
+                      <CheckCircle className="w-3 h-3" /> Key configured
+                    </p>
+                  )}
+                  {!teraboxApiKey.trim() && (
+                    <p className="text-[10px] text-amber-400 flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3" /> No key set — using default fallback key
+                    </p>
+                  )}
+                </div>
+              </div>
             </SettingsCard>
           </motion.div>
 
