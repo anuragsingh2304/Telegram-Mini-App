@@ -151,20 +151,20 @@ export default function BroadcastPage() {
 
     // 1. Insert broadcast record
     const payload = {
-      user_id: user.id,
-      message: message.trim(),
-      media_type: mediaType === "none" ? null : mediaType,
-      media_url: mediaType !== "none" && mediaUrl ? mediaUrl : null,
-      buttons: inlineButtons,
-      target_type: broadcastType,
-      target_users: broadcastType === "specific" ? selectedUsers : [],
-      status: isScheduled ? "scheduled" : "sent",
-      recurring: recurringEnabled ? recurring : "none",
-      sent_count: 0,
-      failed_count: 0,
-      scheduled_at: isScheduled ? new Date(scheduledAt).toISOString() : null,
-      scheduled_delete_at: autoDeleteEnabled && scheduledDeleteAt ? new Date(scheduledDeleteAt).toISOString() : null,
-      sent_at: isScheduled ? null : new Date().toISOString(),
+      user_id:              user.id,
+      message:              message.trim(),
+      media_type:           mediaType === "none" ? null : mediaType,
+      media_url:            mediaType !== "none" && mediaUrl ? mediaUrl : null,
+      buttons:              inlineButtons,
+      target_type:          broadcastType,
+      target_users:         broadcastType === "specific" ? selectedUsers : [],
+      status:               isScheduled ? "scheduled" : "pending",
+      recurring:            recurringEnabled ? recurring : "none",
+      sent_count:           0,
+      failed_count:         0,
+      scheduled_at:         isScheduled ? new Date(scheduledAt).toISOString() : null,
+      scheduled_delete_at:  autoDeleteEnabled && scheduledDeleteAt ? new Date(scheduledDeleteAt).toISOString() : null,
+      sent_at:              isScheduled ? null : new Date().toISOString(),
     }
 
     const { data: insertedBroadcast, error: insertErr } = await supabase
@@ -174,29 +174,34 @@ export default function BroadcastPage() {
       .single()
 
     if (insertErr || !insertedBroadcast) {
-      showToast("error", "Failed to create broadcast record.")
+      showToast("error", "Failed to create broadcast record: " + (insertErr?.message ?? "unknown"))
       setSending(false)
       return
     }
 
-    // 2. If not scheduled, send immediately via Telegram API
+    // 2. If not scheduled, send immediately via API
     if (!isScheduled) {
       try {
         const res = await fetch("/api/telegram/broadcast", {
-          method: "POST",
+          method:  "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            broadcast_id: insertedBroadcast.id,
-            message: message.trim(),
-            target_type: broadcastType,
-            target_telegram_ids: broadcastType === "specific" ? selectedUsers : [],
+          body:    JSON.stringify({
+            broadcast_id:         insertedBroadcast.id,
+            message:              message.trim(),
+            media_type:           mediaType === "none" ? null : mediaType,
+            media_url:            mediaType !== "none" && mediaUrl ? mediaUrl : null,
+            buttons:              inlineButtons,
+            target_type:          broadcastType,
+            target_telegram_ids:  broadcastType === "specific" ? selectedUsers : [],
           }),
         })
         const result = await res.json()
         if (result.ok) {
-          showToast("success", `Sent to ${result.sent} user${result.sent !== 1 ? "s" : ""}${result.failed > 0 ? `, ${result.failed} failed` : ""}.`)
-          if (result.sent === 0 && result.total === 0) {
-            showToast("error", result.message || "No telegram users found. Users must /start the bot first.")
+          if (result.total === 0) {
+            showToast("error", "No telegram users found. Users must /start the bot first.")
+          } else {
+            const failedNote = result.failed > 0 ? `, ${result.failed} failed (blocked/inactive)` : ""
+            showToast("success", `Sent to ${result.sent.toLocaleString()} / ${result.total.toLocaleString()} users${failedNote}.`)
           }
         } else {
           showToast("error", result.error || "Broadcast failed.")
@@ -790,11 +795,24 @@ export default function BroadcastPage() {
             </motion.div>
 
             {/* Send Button */}
-            <motion.div className="flex justify-end" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }}>
-              <GlowButton onClick={handleSend} disabled={sending || !message.trim()}>
-                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {sending ? "Sending..." : scheduleEnabled ? "Schedule Broadcast" : "Send Now"}
-              </GlowButton>
+            <motion.div className="flex flex-col gap-2" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }}>
+              {sending && (
+                <div className="p-2 bg-primary/10 border border-primary/20 rounded-sm flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
+                  <div>
+                    <p className="text-xs font-medium text-primary">Broadcasting in progress...</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      Sending to {broadcastType === "specific" ? `${selectedUsers.length} selected` : `${userCount?.toLocaleString() ?? "all"}`} users in batches. Please wait.
+                    </p>
+                  </div>
+                </div>
+              )}
+              <div className="flex justify-end">
+                <GlowButton onClick={handleSend} disabled={sending || !message.trim()}>
+                  {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  {sending ? "Broadcasting..." : scheduleEnabled ? "Schedule Broadcast" : `Send to ${broadcastType === "specific" ? selectedUsers.length : (userCount ?? "all")} users`}
+                </GlowButton>
+              </div>
             </motion.div>
           </div>
 
