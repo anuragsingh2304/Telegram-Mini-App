@@ -1,15 +1,26 @@
 "use client"
 
 // Entry point for Telegram Mini App.
-// Telegram opens: https://<your-domain>/watch?startapp=<sessionId>
-// via web_app button. Telegram injects start_param into window.Telegram.WebApp.initDataUnsafe.
-// This is a standalone page — NOT a re-export — so Next.js App Router handles it correctly.
+// Telegram opens this page for BOTH video watch and link shortener requests.
+// We detect which type from the start_param and render the correct UI inline.
 
 import { useEffect, useState } from "react"
 import { HlsPlayer } from "@/components/hls-player"
-import { AlertCircle, ArrowLeft, Film, Clock, HardDrive } from "lucide-react"
+import { AlertCircle, ArrowLeft, Film, Clock, HardDrive, ExternalLink, Loader2 } from "lucide-react"
 import { useAds } from "@/hooks/use-ads"
 import { AdGate } from "@/components/ad-gate"
+import { createClient } from "@/lib/supabase/client"
+import { motion } from "framer-motion"
+
+interface LinkData {
+  id: string
+  short_code: string
+  destination_url: string
+  title: string
+  description: string | null
+  button_text: string
+  is_active: boolean
+}
 
 interface RelatedVideo {
   id: string
@@ -41,43 +52,33 @@ function pickBestQuality(map: Record<string, string>): string {
   return Object.keys(map)[0] ?? ""
 }
 
-function resolveSessionId(): string | null {
-  // Source 1: Telegram WebApp SDK (most reliable in Telegram WebView)
-  const tg = window.Telegram?.WebApp
-  if (tg?.initDataUnsafe?.start_param) {
-    const param = tg.initDataUnsafe.start_param
-    // If it starts with go_ it is a link shortener code — redirect and stop
-    if (param.startsWith("go_")) {
-      const code = param.replace("go_", "")
-      window.location.replace("/go/" + code)
-      return null
-    }
-    return param
+// Reads start_param from all sources and returns what type of page to show
+// type "link" = link shortener, type "video" = video session
+function resolveStartParam(): { type: "link"; code: string } | { type: "video"; id: string } | null {
+  const read = (): string | null => {
+    // 1. Telegram WebApp SDK — most reliable
+    const tg = window.Telegram?.WebApp
+    if (tg?.initDataUnsafe?.start_param) return tg.initDataUnsafe.start_param
+    // 2. URL query params ?startapp= or ?id=
+    const p = new URLSearchParams(window.location.search)
+    const qs = p.get("startapp") ?? p.get("id")
+    if (qs) return qs
+    // 3. URL hash (Telegram injects tgWebAppStartParam here)
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
+    return hash.get("startapp") ?? hash.get("id") ?? hash.get("tgWebAppStartParam") ?? null
   }
 
-  // Source 2: URL search params — ?startapp= or ?id=
-  const p = new URLSearchParams(window.location.search)
-  const fromSearch = p.get("startapp") ?? p.get("id")
-  if (fromSearch) {
-    if (fromSearch.startsWith("go_")) {
-      window.location.replace("/go/" + fromSearch.replace("go_", ""))
-      return null
-    }
-    return fromSearch
-  }
+  const raw = read()
+  if (!raw) return null
 
-  // Source 3: URL hash — #startapp= or #tgWebAppStartParam=
-  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""))
-  const fromHash = hash.get("startapp") ?? hash.get("id") ?? hash.get("tgWebAppStartParam") ?? null
-  if (fromHash) {
-    if (fromHash.startsWith("go_")) {
-      window.location.replace("/go/" + fromHash.replace("go_", ""))
-      return null
-    }
-    return fromHash
-  }
+  // go_ prefix = link shortener code
+  if (raw.startsWith("go_")) return { type: "link", code: raw.slice(3) }
 
-  return null
+  // link_ prefix = bot deep link (shouldn't open mini app, but handle gracefully)
+  if (raw.startsWith("link_")) return { type: "link", code: raw.slice(5) }
+
+  // Otherwise it's a video session ID
+  return { type: "video", id: raw }
 }
 
 function WatchSkeleton() {
@@ -149,15 +150,19 @@ function RelatedCard({ video, onPlay }: { video: RelatedVideo; onPlay: (id: stri
 }
 
 export default function WatchPage() {
+  const [mode, setMode]       = useState<"loading" | "video" | "link">("loading")
   const [session, setSession] = useState<VideoSession | null>(null)
+  const [linkData, setLinkData] = useState<LinkData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error,   setError]   = useState<string | null>(null)
   const [activeQ, setActiveQ] = useState("")
+  const [redirecting, setRedirecting] = useState(false)
 
   const { adsChecked, showGate, sdkReady, adReady, fireAd } = useAds()
+  const supabase = createClient()
 
-  function loadSession(sessionId: string) {
-    if (!/^[A-Za-z0-9_-]{6,16}$/.test(sessionId)) {
+  function loadVideoSession(sessionId: string) {
+    if (!/^[A-Za-z0-9_-]{6,32}$/.test(sessionId)) {
       setError("No valid video ID. Send a Terabox link to the bot and tap Watch.")
       setLoading(false)
       return
@@ -172,34 +177,55 @@ export default function WatchPage() {
         setSession(s)
         const hasMap = s.all_stream_urls && Object.keys(s.all_stream_urls).length > 0
         setActiveQ(hasMap ? pickBestQuality(s.all_stream_urls) : (s.quality ?? ""))
+        setMode("video")
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false))
   }
 
+  async function loadLinkData(code: string) {
+    setLoading(true)
+    const { data, error: err } = await supabase
+      .from("shortened_links")
+      .select("id, short_code, destination_url, title, description, button_text, is_active")
+      .eq("short_code", code)
+      .single()
+
+    if (err || !data) {
+      setError("This link does not exist or has expired")
+    } else if (!data.is_active) {
+      setError("This link has been deactivated")
+    } else {
+      supabase.rpc("increment_link_clicks", { link_id: data.id })
+      setLinkData(data)
+      setMode("link")
+    }
+    setLoading(false)
+  }
+
   useEffect(() => {
-    // ── 1. Expand the WebView immediately ─────────────────────────────────────
     const tryInit = () => {
       const tg = window.Telegram?.WebApp
       if (tg) { tg.ready(); tg.expand() }
     }
     tryInit()
 
-    // ── 2. Resolve session ID — try immediately, then retry after 400ms ───────
-    function attemptLoad() {
-      const id = resolveSessionId()
-      if (id) {
-        loadSession(id)
-        return true
+    function attempt() {
+      const result = resolveStartParam()
+      if (!result) return false
+      if (result.type === "link") {
+        loadLinkData(result.code)
+      } else {
+        loadVideoSession(result.id)
       }
-      return false
+      return true
     }
 
-    if (!attemptLoad()) {
+    if (!attempt()) {
       const timer = setTimeout(() => {
-        tryInit()   // re-call ready/expand in case SDK loaded in the gap
-        if (!attemptLoad()) {
-          setError("No video ID found. Please tap Watch from the bot message.")
+        tryInit()
+        if (!attempt()) {
+          setError("No content ID found. Please tap Watch or use a link from the bot.")
           setLoading(false)
         }
       }, 400)
@@ -208,16 +234,116 @@ export default function WatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Show skeleton until BOTH session is loaded AND ads check is complete
+  const handleLinkContinue = () => {
+    if (!linkData) return
+    setRedirecting(true)
+    const url = linkData.destination_url
+    const tg = (window as unknown as {
+      Telegram?: { WebApp?: { openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void } }
+    }).Telegram?.WebApp
+    if (tg?.openLink) {
+      tg.openLink(url, { try_instant_view: false })
+      setTimeout(() => setRedirecting(false), 2000)
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer")
+      setTimeout(() => setRedirecting(false), 1000)
+    }
+  }
+
+  // ── Loading ──────────────────────────────────────────────────────────────────
   if (loading || !adsChecked) return <WatchSkeleton />
 
-  // Show ad gate popup — BEFORE showing any content
-  // This ensures user sees popup immediately after loading completes
+  // ── Ad gate ──────────────────────────────────────────────────────────────────
   if (showGate && !adReady) {
     return <AdGate sdkReady={sdkReady} pageType="watch" onAdDone={fireAd} />
   }
 
-  // Show error only after ads are resolved
+  // ── Link shortener mode ───────────────────────────────────────────────────────
+  if (mode === "link") {
+    if (error || !linkData) {
+      return (
+        <div className="min-h-screen bg-background flex items-center justify-center p-4">
+          <div className="text-center space-y-3">
+            <div className="w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center mx-auto">
+              <AlertCircle className="w-6 h-6 text-destructive" />
+            </div>
+            <p className="text-sm text-foreground font-medium">Link Not Found</p>
+            <p className="text-xs text-muted-foreground">{error ?? "Link unavailable"}</p>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <motion.div
+          className="w-full max-w-sm space-y-6 text-center"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4 }}
+        >
+          <motion.div
+            className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto"
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ delay: 0.15, type: "spring", stiffness: 200 }}
+          >
+            <ExternalLink className="w-8 h-8 text-primary" />
+          </motion.div>
+
+          <motion.h1
+            className="text-xl font-bold text-foreground text-balance"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.25 }}
+          >
+            {linkData.title}
+          </motion.h1>
+
+          {linkData.description && (
+            <motion.p
+              className="text-sm text-muted-foreground leading-relaxed"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.35 }}
+            >
+              {linkData.description}
+            </motion.p>
+          )}
+
+          <motion.div
+            className="relative"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.45 }}
+          >
+            <span className="absolute inset-0 rounded-xl bg-primary/30 animate-ping pointer-events-none" />
+            <button
+              onClick={handleLinkContinue}
+              disabled={redirecting}
+              className="relative w-full py-4 px-6 bg-primary text-primary-foreground rounded-xl font-semibold text-base flex items-center justify-center gap-2 disabled:opacity-70 active:scale-95 transition-transform"
+            >
+              {redirecting ? (
+                <><Loader2 className="w-5 h-5 animate-spin" />Opening...</>
+              ) : (
+                <><ExternalLink className="w-5 h-5" />{linkData.button_text}</>
+              )}
+            </button>
+          </motion.div>
+
+          <motion.p
+            className="text-[10px] text-muted-foreground"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.6 }}
+          >
+            Opens in your browser
+          </motion.p>
+        </motion.div>
+      </div>
+    )
+  }
+
+  // ── Video error ───────────────────────────────────────────────────────────────
   if (error || !session) return <WatchError message={error ?? "Video unavailable or link expired."} />
 
   const hasStream = !!session.stream_url

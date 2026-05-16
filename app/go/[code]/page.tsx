@@ -18,7 +18,6 @@ interface LinkData {
   is_active: boolean
 }
 
-// Strip go_ prefix — added to startapp param so /watch page can redirect here
 function clean(code: string): string {
   return code.startsWith("go_") ? code.slice(3) : code
 }
@@ -51,7 +50,6 @@ function RedirectError({ message }: { message: string }) {
 
 export default function RedirectPage() {
   const params = useParams()
-  // Path param is the most reliable source — /go/[code]
   const rawCode = params.code as string | undefined
 
   const [linkData, setLinkData] = useState<LinkData | null>(null)
@@ -81,7 +79,6 @@ export default function RedirectPage() {
         } else if (!data.is_active) {
           setError("This link has been deactivated")
         } else {
-          // fire-and-forget click count
           supabase.rpc("increment_link_clicks", { link_id: data.id })
           setLinkData(data)
         }
@@ -95,7 +92,6 @@ export default function RedirectPage() {
     setRedirecting(true)
     const url = linkData.destination_url
 
-    // Telegram WebApp: use openLink with try_instant_view:false to force external browser
     const tg = (window as unknown as {
       Telegram?: { WebApp?: { openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void } }
     }).Telegram?.WebApp
@@ -104,17 +100,14 @@ export default function RedirectPage() {
       tg.openLink(url, { try_instant_view: false })
       setTimeout(() => setRedirecting(false), 2000)
     } else {
-      // Normal browser fallback
       window.open(url, "_blank", "noopener,noreferrer")
       setTimeout(() => setRedirecting(false), 1000)
     }
   }
 
   if (loading || !adsChecked) return <RedirectSkeleton />
+  if (error || !linkData)     return <RedirectError message={error ?? "Link unavailable"} />
 
-  if (error || !linkData) return <RedirectError message={error ?? "Link unavailable"} />
-
-  // Show ad gate BEFORE landing page
   if (showGate && !adReady) {
     return <AdGate sdkReady={sdkReady} pageType="watch" onAdDone={fireAd} />
   }
@@ -127,7 +120,6 @@ export default function RedirectPage() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
       >
-        {/* Icon */}
         <motion.div
           className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto"
           initial={{ scale: 0 }}
@@ -137,7 +129,6 @@ export default function RedirectPage() {
           <ExternalLink className="w-8 h-8 text-primary" />
         </motion.div>
 
-        {/* Title */}
         <motion.h1
           className="text-xl font-bold text-foreground text-balance"
           initial={{ opacity: 0 }}
@@ -147,7 +138,6 @@ export default function RedirectPage() {
           {linkData.title}
         </motion.h1>
 
-        {/* Description */}
         {linkData.description && (
           <motion.p
             className="text-sm text-muted-foreground leading-relaxed"
@@ -159,31 +149,22 @@ export default function RedirectPage() {
           </motion.p>
         )}
 
-        {/* Pulse button */}
         <motion.div
           className="relative"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.45 }}
         >
-          {/* outer ring pulse */}
           <span className="absolute inset-0 rounded-xl bg-primary/30 animate-ping pointer-events-none" />
-
           <button
             onClick={handleContinue}
             disabled={redirecting}
             className="relative w-full py-4 px-6 bg-primary text-primary-foreground rounded-xl font-semibold text-base flex items-center justify-center gap-2 disabled:opacity-70 active:scale-95 transition-transform"
           >
             {redirecting ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Opening...
-              </>
+              <><Loader2 className="w-5 h-5 animate-spin" />Opening...</>
             ) : (
-              <>
-                <ExternalLink className="w-5 h-5" />
-                {linkData.button_text}
-              </>
+              <><ExternalLink className="w-5 h-5" />{linkData.button_text}</>
             )}
           </button>
         </motion.div>
