@@ -6,7 +6,7 @@ import {
   Eye, Users, Link2, DollarSign, TrendingUp,
   RefreshCw, ArrowUpRight, CalendarDays, Zap,
   Bot, Smartphone, MousePointer, Film,
-  UserPlus, Activity, MousePointerClick,
+  UserPlus, Activity
 } from "lucide-react"
 import {
   AreaChart, Area, LineChart, Line, BarChart, Bar,
@@ -21,7 +21,6 @@ interface DashStats {
   totalLinks: number
   totalLinkClicks: number
   totalBotClicks: number
-  totalDestinationClicks: number
   totalLinkViews: number
   todayLinkViews: number
   todayBotViews: number
@@ -39,7 +38,6 @@ interface GraphPoint {
   label: string
   views: number
   revenue: number
-  destination_clicks: number
 }
 
 interface TopLink {
@@ -49,7 +47,6 @@ interface TopLink {
   total_clicks: number
   bot_clicks: number
   miniapp_clicks: number
-  destination_clicks: number
 }
 
 interface RecentUser {
@@ -257,8 +254,7 @@ export default function AdminDashboard() {
         <StatCard title="Total Users"   value={fmtNum(s.totalUsers)}    sub={`+${fmtNum(s.newUsersToday)}`} subLabel="today"   icon={Users}      accent="bg-blue-500/15 text-blue-400"    delay={0}    />
         <StatCard title="Total Views"   value={fmtNum(s.totalViews)}    sub={fmtNum(s.todayViews)}          subLabel="today"   icon={Eye}        accent="bg-purple-500/15 text-purple-400" delay={0.04} />
         <StatCard title="Total Revenue" value={fmtMoney(s.totalRevenue)} sub={fmtMoney(s.todayRevenue)}    subLabel="today"   icon={DollarSign} accent="bg-green-500/15 text-green-400"   delay={0.08} />
-        <StatCard title="Total Links"   value={fmtNum(s.totalLinks)}    sub={fmtNum(s.totalLinkClicks)}    subLabel="views"   icon={Link2}              accent="bg-amber-500/15 text-amber-400"        delay={0.12} />
-        <StatCard title="Dest. Clicks"  value={fmtNum(s.totalDestinationClicks)} sub={s.totalLinkClicks > 0 ? Math.round((s.totalDestinationClicks / s.totalLinkClicks) * 100) + "%" : "0%"} subLabel="CTR" icon={MousePointerClick} accent="bg-green-500/15 text-green-400" delay={0.16} />
+        <StatCard title="Total Links"   value={fmtNum(s.totalLinks)}    sub={fmtNum(s.totalLinkClicks)}    subLabel="clicks"  icon={Link2}      accent="bg-amber-500/15 text-amber-400"   delay={0.12} />
       </div>
 
       {/* ── Secondary stat row ─────────────────────────────────────────────── */}
@@ -381,8 +377,7 @@ export default function AdminDashboard() {
               <YAxis tick={{ fontSize: 9, fill: "#71717a" }} tickLine={false} axisLine={false} tickFormatter={v => fmtNum(v)} />
               <Tooltip content={<ChartTooltip />} />
               <Legend wrapperStyle={{ fontSize: "9px", color: "#71717a", paddingTop: "4px" }} />
-              <Bar dataKey="views"              name="views"     fill="#a855f7" radius={[2,2,0,0]} />
-              <Bar dataKey="destination_clicks" name="dest.clicks" fill="#22c55e" radius={[2,2,0,0]} />
+              <Bar dataKey="views" name="views" fill="#a855f7" radius={[2,2,0,0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
@@ -412,16 +407,8 @@ export default function AdminDashboard() {
                     <span title="Bot clicks" className="flex items-center gap-0.5 text-[10px] text-cyan-400">
                       <Bot className="w-2.5 h-2.5" />{fmtNum(link.bot_clicks)}
                     </span>
-                    <span title="Total views" className="flex items-center gap-0.5 text-[10px] text-foreground font-medium">
+                    <span title="Total clicks" className="flex items-center gap-0.5 text-[10px] text-foreground font-medium">
                       <MousePointer className="w-2.5 h-2.5 text-muted-foreground" />{fmtNum(link.total_clicks)}
-                    </span>
-                    <span title="Reached destination" className="flex items-center gap-0.5 text-[10px] text-green-400 font-medium">
-                      <MousePointerClick className="w-2.5 h-2.5" />{fmtNum(link.destination_clicks)}
-                      {link.total_clicks > 0 && (
-                        <span className="text-[9px] text-muted-foreground">
-                          ({Math.round((link.destination_clicks / link.total_clicks) * 100)}%)
-                        </span>
-                      )}
                     </span>
                   </div>
                 </div>

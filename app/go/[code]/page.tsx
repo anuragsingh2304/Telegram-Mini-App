@@ -90,39 +90,17 @@ export default function RedirectPage() {
   // Use a ref to a hidden anchor — most reliable way to open URLs
   const linkRef = useRef<HTMLAnchorElement>(null)
 
-  const handleContinue = async () => {
-    if (!linkData || redirecting) return
+  const handleContinue = () => {
+    if (!linkData) return
     setRedirecting(true)
-
-    const url          = linkData.destination_url
-    const apiUrl       = `/api/links/${linkData.short_code}`
-    const body         = JSON.stringify({ type: "destination" })
+    const url = linkData.destination_url
     const isTelegramUrl = /^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(url)
 
-    // ── Record destination click BEFORE redirect ──────────────────────────────
-    // keepalive:true tells the browser to complete this request even if the
-    // page navigates away immediately after. This is the correct pattern for
-    // "click tracking + redirect" flows inside Telegram WebApp.
-    // sendBeacon is used as a fallback when keepalive fetch is not supported.
-    try {
-      const sent = navigator.sendBeacon
-        ? navigator.sendBeacon(apiUrl, new Blob([body], { type: "application/json" }))
-        : false
+    // Record destination click — fire and forget, don't await
+    supabase.rpc("record_destination_click", { p_link_id: linkData.id }).catch(() => {})
 
-      if (!sent) {
-        // sendBeacon unavailable or returned false — use keepalive fetch instead
-        await fetch(apiUrl, {
-          method:    "POST",
-          headers:   { "Content-Type": "application/json" },
-          body,
-          keepalive: true,
-        })
-      }
-    } catch {
-      // Never block the redirect on tracking failure
-    }
-
-    // ── Redirect to destination ───────────────────────────────────────────────
+    // For Telegram URLs — use native anchor click (Telegram intercepts t.me links)
+    // For external URLs — try openLink SDK method first, fallback to anchor
     if (isTelegramUrl) {
       linkRef.current?.click()
     } else {
@@ -134,7 +112,7 @@ export default function RedirectPage() {
       }
     }
 
-    setTimeout(() => setRedirecting(false), 2500)
+    setTimeout(() => setRedirecting(false), 2000)
   }
 
   if (loading || !adsChecked) return <RedirectSkeleton />

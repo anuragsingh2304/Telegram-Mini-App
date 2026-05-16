@@ -17,7 +17,6 @@ export async function GET() {
     videoViewsRes,
     todayVideoViewsRes,
     dailyStatsRes,
-    destClicksGraphRes,
     cpmRes,
     topLinksRes,
     recentUsersRes,
@@ -56,13 +55,6 @@ export async function GET() {
       .order("date", { ascending: true })
       .limit(30),
 
-    // Last 30 days destination clicks from link_views (grouped by date)
-    supabase
-      .from("link_views")
-      .select("view_date, destination_clicks")
-      .gte("view_date", (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d.toISOString().slice(0, 10) })())
-      .order("view_date", { ascending: true }),
-
     // CPM rate
     supabase
       .from("cpm_settings")
@@ -74,7 +66,7 @@ export async function GET() {
     // Top 5 links by total clicks
     supabase
       .from("shortened_links")
-      .select("id, title, short_code, clicks, bot_clicks, miniapp_clicks, destination_clicks, created_at")
+      .select("id, title, short_code, clicks, bot_clicks, miniapp_clicks, created_at")
       .order("clicks", { ascending: false })
       .limit(5),
 
@@ -96,9 +88,8 @@ export async function GET() {
   // Total clicks from shortened_links (existing counters)
   const allLinks = linksRes.data ?? []
   const totalLinks = linksRes.count ?? allLinks.length
-  const totalLinkClicks       = allLinks.reduce((s, l) => s + (l.clicks ?? 0), 0)
-  const totalBotClicks        = allLinks.reduce((s, l) => s + (l.bot_clicks ?? 0), 0)
-  const totalDestinationClicks = allLinks.reduce((s, l) => s + ((l as { destination_clicks?: number }).destination_clicks ?? 0), 0)
+  const totalLinkClicks = allLinks.reduce((s, l) => s + (l.clicks ?? 0), 0)
+  const totalBotClicks  = allLinks.reduce((s, l) => s + (l.bot_clicks ?? 0), 0)
 
   // Link views from link_views table
   const allLinkViews     = totalLinkViewsRes.data ?? []
@@ -125,37 +116,28 @@ export async function GET() {
     rawStats[row.date] = { views: row.views ?? 0, revenue: row.revenue ?? 0 }
   }
 
-  // Aggregate destination_clicks by date from link_views
-  const rawDestClicks: Record<string, number> = {}
-  for (const row of destClicksGraphRes.data ?? []) {
-    const d = row.view_date as string
-    rawDestClicks[d] = (rawDestClicks[d] ?? 0) + (row.destination_clicks ?? 0)
-  }
-
-  const graphData: { date: string; label: string; views: number; revenue: number; destination_clicks: number }[] = []
+  const graphData: { date: string; label: string; views: number; revenue: number }[] = []
   for (let i = 29; i >= 0; i--) {
     const d = new Date()
     d.setDate(d.getDate() - i)
     const key   = d.toISOString().slice(0, 10)
     const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
     graphData.push({
-      date:               key,
+      date:    key,
       label,
-      views:              rawStats[key]?.views ?? 0,
-      revenue:            rawStats[key]?.revenue ?? 0,
-      destination_clicks: rawDestClicks[key] ?? 0,
+      views:   rawStats[key]?.views ?? 0,
+      revenue: rawStats[key]?.revenue ?? 0,
     })
   }
 
   // ── Top links with view data ────────────────────────────────────────────────
   const topLinks = (topLinksRes.data ?? []).map(l => ({
-    id:                  l.id,
-    title:               l.title ?? l.short_code,
-    short_code:          l.short_code,
-    total_clicks:        l.clicks ?? 0,
-    bot_clicks:          l.bot_clicks ?? 0,
-    miniapp_clicks:      l.miniapp_clicks ?? 0,
-    destination_clicks:  (l as { destination_clicks?: number }).destination_clicks ?? 0,
+    id:           l.id,
+    title:        l.title ?? l.short_code,
+    short_code:   l.short_code,
+    total_clicks: l.clicks ?? 0,
+    bot_clicks:   l.bot_clicks ?? 0,
+    miniapp_clicks: l.miniapp_clicks ?? 0,
   }))
 
   // ── Recent users ────────────────────────────────────────────────────────────
@@ -175,7 +157,6 @@ export async function GET() {
       totalLinks,
       totalLinkClicks,
       totalBotClicks,
-      totalDestinationClicks,
       totalLinkViews,
       todayLinkViews,
       todayBotViews,
