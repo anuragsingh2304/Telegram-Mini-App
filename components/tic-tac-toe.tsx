@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import Image from "next/image"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -316,22 +315,21 @@ export function TicTacToe() {
       className="relative min-h-screen w-full flex flex-col items-center justify-center overflow-hidden"
       style={{ backgroundColor: "#1a0a02" }}
     >
-      {/* Wood background */}
-      <div className="absolute inset-0 z-0 pointer-events-none select-none">
-        <Image
-          src="/assets/wood-bg.jpg"
-          alt=""
-          fill
-          className="object-cover opacity-35"
-          priority
-          aria-hidden
-        />
+      {/* CSS wood-grain background */}
+      <div className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden">
+        <svg className="absolute inset-0 w-full h-full" aria-hidden preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <filter id="bg-grain">
+              <feTurbulence type="fractalNoise" baseFrequency="0.025 0.6" numOctaves="5" seed="3" result="noise" />
+              <feColorMatrix type="saturate" values="0" in="noise" result="gray" />
+              <feBlend in="SourceGraphic" in2="gray" mode="multiply" />
+            </filter>
+          </defs>
+          <rect width="100%" height="100%" fill="#2a0f04" filter="url(#bg-grain)" />
+        </svg>
         {/* radial vignette */}
         <div className="absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(ellipse 80% 70% at 50% 50%, transparent 10%, #1a0a02 100%)",
-          }}
+          style={{ background: "radial-gradient(ellipse 90% 80% at 50% 40%, rgba(61,26,5,.3) 0%, #1a0a02 75%)" }}
         />
       </div>
 
@@ -397,114 +395,130 @@ export function TicTacToe() {
             </p>
 
             {/* Board */}
-            <div
-              className="relative w-full aspect-square rounded-[4px] overflow-hidden"
-              style={{
-                boxShadow:
-                  "0 12px 48px rgba(0,0,0,.75), 0 2px 0 rgba(245,200,122,.08) inset, 0 -2px 0 rgba(0,0,0,.4) inset",
-              }}
-            >
-              {/* Wood board texture */}
-              <Image
-                src="/assets/wood-board.jpg"
-                alt="Wooden game board"
-                fill
-                className="object-cover"
-                priority
-              />
-              {/* Warm tint */}
-              <div className="absolute inset-0 bg-[#3d1a05]/25" />
-
-              {/* Grid lines — carved look */}
-              {/* Verticals */}
+            <div className="relative w-full" style={{ paddingBottom: "100%" }}>
               <div
-                className="absolute top-[4%] bottom-[4%] w-[3px] rounded-full"
+                className="absolute inset-0 rounded-[6px] overflow-hidden"
                 style={{
-                  left: "33.33%",
-                  background: "linear-gradient(to bottom, transparent, rgba(10,4,0,.85) 20%, rgba(10,4,0,.85) 80%, transparent)",
-                  boxShadow: "0 0 4px rgba(0,0,0,.7)",
+                  background: "linear-gradient(135deg, #8B5E3C 0%, #C4883F 18%, #A0632A 35%, #D4933A 50%, #8B5020 65%, #B87333 80%, #9A6228 100%)",
+                  boxShadow: "0 16px 56px rgba(0,0,0,.85), inset 0 1px 0 rgba(245,200,122,.15), inset 0 -2px 0 rgba(0,0,0,.5), inset 2px 0 0 rgba(245,200,122,.07), inset -2px 0 0 rgba(0,0,0,.3)",
                 }}
-              />
-              <div
-                className="absolute top-[4%] bottom-[4%] w-[3px] rounded-full"
-                style={{
-                  left: "66.66%",
-                  background: "linear-gradient(to bottom, transparent, rgba(10,4,0,.85) 20%, rgba(10,4,0,.85) 80%, transparent)",
-                  boxShadow: "0 0 4px rgba(0,0,0,.7)",
-                }}
-              />
-              {/* Horizontals */}
-              <div
-                className="absolute left-[4%] right-[4%] h-[3px] rounded-full"
-                style={{
-                  top: "33.33%",
-                  background: "linear-gradient(to right, transparent, rgba(10,4,0,.85) 20%, rgba(10,4,0,.85) 80%, transparent)",
-                  boxShadow: "0 0 4px rgba(0,0,0,.7)",
-                }}
-              />
-              <div
-                className="absolute left-[4%] right-[4%] h-[3px] rounded-full"
-                style={{
-                  top: "66.66%",
-                  background: "linear-gradient(to right, transparent, rgba(10,4,0,.85) 20%, rgba(10,4,0,.85) 80%, transparent)",
-                  boxShadow: "0 0 4px rgba(0,0,0,.7)",
-                }}
-              />
+              >
+                {/* SVG wood grain pattern */}
+                <svg className="absolute inset-0 w-full h-full" aria-hidden preserveAspectRatio="xMidYMid slice">
+                  <defs>
+                    <filter id="wood-grain-f">
+                      <feTurbulence type="fractalNoise" baseFrequency="0.035 0.7" numOctaves="4" seed="12" result="noise" />
+                      <feColorMatrix type="saturate" values="0" in="noise" result="gray" />
+                      <feBlend in="SourceGraphic" in2="gray" mode="multiply" result="blended" />
+                      <feComponentTransfer in="blended">
+                        <feFuncR type="linear" slope="1.05" intercept="-0.04" />
+                        <feFuncG type="linear" slope="0.85" intercept="0.02" />
+                        <feFuncB type="linear" slope="0.55" intercept="-0.04" />
+                      </feComponentTransfer>
+                    </filter>
+                    <filter id="wood-grain-f2">
+                      <feTurbulence type="turbulence" baseFrequency="0.012 0.9" numOctaves="3" seed="7" result="noise2" />
+                      <feColorMatrix type="matrix" values="0 0 0 0 0.3  0 0 0 0 0.15  0 0 0 0 0.02  0 0 0 0.18 0" in="noise2" />
+                    </filter>
+                  </defs>
+                  <rect width="100%" height="100%" fill="#b5722a" filter="url(#wood-grain-f)" />
+                  <rect width="100%" height="100%" fill="transparent" filter="url(#wood-grain-f2)" />
+                  {/* Highlight sheen */}
+                  <rect width="100%" height="100%"
+                    fill="url(#boardSheen)" />
+                  <defs>
+                    <linearGradient id="boardSheen" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%"   stopColor="#fff" stopOpacity="0.07" />
+                      <stop offset="40%"  stopColor="#fff" stopOpacity="0.02" />
+                      <stop offset="100%" stopColor="#000" stopOpacity="0.15" />
+                    </linearGradient>
+                  </defs>
+                </svg>
 
-              {/* Cells */}
-              <div className="absolute inset-0 grid grid-cols-3 grid-rows-3">
-                {board.map((cell, i) => {
-                  const isWin    = winLine?.includes(i)
-                  const canClick = !cell && !result && !aiThink && !(mode === "pvc" && !xIsNext)
-                  return (
-                    <button
-                      key={i}
-                      onClick={() => handleClick(i)}
-                      disabled={!canClick}
-                      className={`
-                        relative flex items-center justify-center
-                        transition-colors duration-150
-                        ${canClick ? "hover:bg-[#f5c87a]/[0.07] active:bg-[#f5c87a]/[0.12] cursor-pointer" : "cursor-default"}
-                      `}
-                      aria-label={cell ? `Cell ${i + 1}: ${cell}` : `Cell ${i + 1}: empty`}
-                    >
-                      {/* Piece with pop-in animation */}
-                      <div
-                        className="w-[68%] h-[68%]"
-                        style={{
-                          opacity:    revealed[i] ? 1 : 0,
-                          transform:  revealed[i] ? "scale(1)" : "scale(0.25)",
-                          transition: "opacity .22s ease, transform .28s cubic-bezier(.34,1.56,.64,1)",
-                          filter:     isWin ? "drop-shadow(0 0 6px rgba(245,158,11,.9))" : "none",
-                        }}
-                      >
-                        {cell === "X" && <PieceX glow={isWin} />}
-                        {cell === "O" && <PieceO glow={isWin} />}
-                      </div>
-
-                      {/* Hover preview */}
-                      {canClick && !cell && (
-                        <div className="absolute inset-0 flex items-center justify-center opacity-0 hover:opacity-30 transition-opacity duration-150">
-                          <div className="w-[55%] h-[55%]">
-                            {xIsNext ? <PieceX /> : <PieceO />}
-                          </div>
-                        </div>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-
-              {/* Win line */}
-              {winLine && <WinLine line={winLine} />}
-
-              {/* AI thinking shimmer overlay */}
-              {aiThink && (
-                <div
-                  className="absolute inset-0 pointer-events-none"
-                  style={{ background: "rgba(245,158,11,.04)", animation: "woodPulse 1s ease-in-out infinite" }}
+                {/* Inner border/frame */}
+                <div className="absolute inset-[6px] rounded-[3px]"
+                  style={{ boxShadow: "inset 0 0 0 1.5px rgba(0,0,0,.35), inset 0 0 18px rgba(0,0,0,.25)" }}
                 />
-              )}
+
+                {/* Carved grid lines — 2 vertical + 2 horizontal */}
+                {/* Vertical 1 */}
+                <div className="absolute top-[5%] bottom-[5%]" style={{
+                  left: "calc(33.33% - 1.5px)", width: "3px",
+                  background: "linear-gradient(to bottom, transparent, rgba(0,0,0,.7) 15%, rgba(0,0,0,.75) 85%, transparent)",
+                  boxShadow: "1px 0 2px rgba(255,255,255,.07), -1px 0 0 rgba(0,0,0,.5)",
+                }} />
+                {/* Vertical 2 */}
+                <div className="absolute top-[5%] bottom-[5%]" style={{
+                  left: "calc(66.66% - 1.5px)", width: "3px",
+                  background: "linear-gradient(to bottom, transparent, rgba(0,0,0,.7) 15%, rgba(0,0,0,.75) 85%, transparent)",
+                  boxShadow: "1px 0 2px rgba(255,255,255,.07), -1px 0 0 rgba(0,0,0,.5)",
+                }} />
+                {/* Horizontal 1 */}
+                <div className="absolute left-[5%] right-[5%]" style={{
+                  top: "calc(33.33% - 1.5px)", height: "3px",
+                  background: "linear-gradient(to right, transparent, rgba(0,0,0,.7) 15%, rgba(0,0,0,.75) 85%, transparent)",
+                  boxShadow: "0 1px 2px rgba(255,255,255,.07), 0 -1px 0 rgba(0,0,0,.5)",
+                }} />
+                {/* Horizontal 2 */}
+                <div className="absolute left-[5%] right-[5%]" style={{
+                  top: "calc(66.66% - 1.5px)", height: "3px",
+                  background: "linear-gradient(to right, transparent, rgba(0,0,0,.7) 15%, rgba(0,0,0,.75) 85%, transparent)",
+                  boxShadow: "0 1px 2px rgba(255,255,255,.07), 0 -1px 0 rgba(0,0,0,.5)",
+                }} />
+
+                {/* Cells */}
+                <div className="absolute inset-0 grid grid-cols-3 grid-rows-3">
+                  {board.map((cell, i) => {
+                    const isWin    = winLine?.includes(i)
+                    const canClick = !cell && !result && !aiThink && !(mode === "pvc" && !xIsNext)
+                    return (
+                      <button
+                        key={i}
+                        onClick={() => handleClick(i)}
+                        disabled={!canClick}
+                        className={`
+                          relative flex items-center justify-center
+                          transition-colors duration-150
+                          ${canClick ? "hover:bg-[#f5c87a]/[0.08] active:bg-[#f5c87a]/[0.14] cursor-pointer" : "cursor-default"}
+                        `}
+                        aria-label={cell ? `Cell ${i + 1}: ${cell}` : `Cell ${i + 1}: empty`}
+                      >
+                        {/* Piece with pop-in */}
+                        <div
+                          className="w-[64%] h-[64%]"
+                          style={{
+                            opacity:    revealed[i] ? 1 : 0,
+                            transform:  revealed[i] ? "scale(1)" : "scale(0.2)",
+                            transition: "opacity .2s ease, transform .28s cubic-bezier(.34,1.56,.64,1)",
+                            filter:     isWin ? "drop-shadow(0 0 8px rgba(245,158,11,.95))" : "none",
+                          }}
+                        >
+                          {cell === "X" && <PieceX glow={isWin} />}
+                          {cell === "O" && <PieceO glow={isWin} />}
+                        </div>
+                        {/* Hover preview */}
+                        {canClick && !cell && (
+                          <div className="absolute inset-0 flex items-center justify-center opacity-0 hover:opacity-25 transition-opacity duration-150">
+                            <div className="w-[52%] h-[52%]">
+                              {xIsNext ? <PieceX /> : <PieceO />}
+                            </div>
+                          </div>
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Win line overlay */}
+                {winLine && <WinLine line={winLine} />}
+
+                {/* AI shimmer */}
+                {aiThink && (
+                  <div className="absolute inset-0 pointer-events-none rounded-[6px]"
+                    style={{ background: "rgba(245,158,11,.03)", animation: "woodPulse 1s ease-in-out infinite" }}
+                  />
+                )}
+              </div>
             </div>
 
             {/* Result banner */}
