@@ -5,14 +5,13 @@ export const dynamic = "force-dynamic"
 import { motion, AnimatePresence } from "framer-motion"
 import { useState, useEffect, useRef, useCallback } from "react"
 import { createPortal } from "react-dom"
-import { GlowButton } from "@/components/glow-button"
 import {
   Search, MoreVertical, Edit, Trash2, Play,
   Copy, X, CheckCircle2, AlertCircle, Loader2,
   RefreshCw, Film, Clock, HardDrive, ExternalLink,
   Check, User, Grid3X3, List, ChevronDown,
   ChevronsLeft, ChevronsRight, ChevronLeft, ChevronRight,
-  Download, Timer, Users, Clapperboard,
+  Download, Timer, Users, Clapperboard, Link2,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
