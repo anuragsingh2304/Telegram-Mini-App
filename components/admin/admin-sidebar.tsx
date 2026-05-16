@@ -13,6 +13,7 @@ import {
   Megaphone,
   Bot,
   BarChart3,
+  Clapperboard,
   Palette,
   LogOut,
   X,
@@ -25,8 +26,9 @@ import {
 
 const menuItems = [
   { icon: LayoutDashboard, label: "Dashboard", href: "/admin" },
-  { icon: Video, label: "Videos", href: "/admin/videos" },
-  { icon: Upload, label: "Upload", href: "/admin/upload" },
+  { icon: Video,          label: "Videos",           href: "/admin/videos" },
+  { icon: Clapperboard,   label: "Converted Videos", href: "/admin/converted-videos" },
+  { icon: Upload,         label: "Upload",            href: "/admin/upload" },
   { icon: Users, label: "Channels", href: "/admin/channels" },
   { icon: Send, label: "Broadcast", href: "/admin/broadcast" },
   { icon: UserPlus, label: "Sponsor", href: "/admin/sponsor" },

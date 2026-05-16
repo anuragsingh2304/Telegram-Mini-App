@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation"
 function getPageTitle(pathname: string): string {
   if (pathname === "/admin") return "Dashboard"
   if (pathname === "/admin/videos") return "Videos"
+  if (pathname === "/admin/converted-videos") return "Converted Videos"
   if (pathname.match(/^\/admin\/videos\/[^/]+\/stats$/)) return "Video Stats"
   if (pathname === "/admin/upload") return "Upload Video"
   if (pathname === "/admin/channels") return "Channels"
