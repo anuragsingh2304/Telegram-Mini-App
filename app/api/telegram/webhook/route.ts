@@ -489,12 +489,24 @@ export async function POST(req: Request) {
             .replace(/</g, "&lt;")
             .replace(/>/g, "&gt;")
 
-          await sendMessage(
+          // Send message + capture message_id for auto-delete in 30 minutes
+          const sentLink = await sendMessage(
             config.token,
             chatId,
             safeMsg + AUTO_DELETE_NOTICE,
             { reply_markup: keyboard },
           )
+
+          // Queue this message for deletion after 30 minutes
+          const linkMsgId = sentLink?.result?.message_id
+          if (linkMsgId) {
+            await supabase.from("link_delete_queue").insert({
+              chat_id:        chatId,
+              bot_message_id: Number(linkMsgId),
+              short_code:     shortCode,
+              delete_at:      new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+            })
+          }
 
           return Response.json({ ok: true })
         }
@@ -662,11 +674,12 @@ export async function POST(req: Request) {
               sentMsgId = sent?.result?.message_id ?? null
             }
 
-            // Store the message_id so the auto-delete cron can remove it from chat
+            // Store the message_id so the auto-delete cron can remove it from chat.
+            // Cast to Number() to guarantee bigint-compatible integer — not string.
             if (sessionId && sentMsgId) {
               await supabase
                 .from("video_sessions")
-                .update({ bot_message_ids: [sentMsgId] })
+                .update({ bot_message_ids: [Number(sentMsgId)] })
                 .eq("id", sessionId)
             }
           }
