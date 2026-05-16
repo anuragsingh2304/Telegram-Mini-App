@@ -481,7 +481,8 @@ export async function POST(req: Request) {
           await sendMessage(
             config.token,
             chatId,
-            linkData.bot_message || "Click the button below to continue.",
+            (linkData.bot_message || "Click the button below to continue.") +
+              "\n\n⚠️ <i>This link will expire in <b>30 minutes</b>. Please save or download before it expires.</i>",
             { reply_markup: keyboard },
           )
 
@@ -588,6 +589,7 @@ export async function POST(req: Request) {
 
             if (hasStream || hasDownload) {
               sessionId = generateSessionId()
+              const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString() // 30 min
               const { error: sessionErr } = await supabase
                 .from("video_sessions")
                 .insert({
@@ -602,10 +604,13 @@ export async function POST(req: Request) {
                   all_stream_urls:  file.fast_stream_url ?? {},
                   channel_url:      teraUrl,
                   user_telegram_id: from.id,
+                  chat_id:          chatId,
+                  expires_at:       expiresAt,
+                  bot_message_ids:  [],   // filled below after messages are sent
                 })
               if (sessionErr) {
                 console.error("[v0] session insert failed:", sessionErr.message)
-                sessionId = null   // fall back to plain URL buttons below
+                sessionId = null
               }
             }
 
@@ -637,10 +642,22 @@ export async function POST(req: Request) {
               ? { inline_keyboard: keyboard as unknown as { text: string; url: string }[][] }
               : undefined
 
+            // Send the message and capture its message_id for later auto-delete
+            let sentMsgId: number | null = null
             if (file.thumbnail) {
-              await sendPhoto(config.token, chatId, file.thumbnail, caption, { reply_markup: replyMarkup })
+              const sent = await sendPhoto(config.token, chatId, file.thumbnail, caption, { reply_markup: replyMarkup })
+              sentMsgId = sent?.result?.message_id ?? null
             } else {
-              await sendMessage(config.token, chatId, caption, { reply_markup: replyMarkup })
+              const sent = await sendMessage(config.token, chatId, caption, { reply_markup: replyMarkup })
+              sentMsgId = sent?.result?.message_id ?? null
+            }
+
+            // Store the message_id so the auto-delete cron can remove it from chat
+            if (sessionId && sentMsgId) {
+              await supabase
+                .from("video_sessions")
+                .update({ bot_message_ids: [sentMsgId] })
+                .eq("id", sessionId)
             }
           }
 

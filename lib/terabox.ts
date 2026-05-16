@@ -135,5 +135,9 @@ export function buildTeraboxMessage(file: TeraboxFile): string {
     if (file.quality) lines.push(`Quality: <code>${file.quality}</code>`)
   }
 
+  lines.push("")
+  lines.push(`⚠️ <i>This video will be automatically deleted in <b>30 minutes</b>.</i>`)
+  lines.push(`<i>Please save or download it before it expires.</i>`)
+
   return lines.join("\n")
 }
