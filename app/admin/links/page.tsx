@@ -19,9 +19,11 @@ import {
   Smartphone,
   Loader2,
   AlertCircle,
-  BarChart3,
   Pencil,
   X,
+  MousePointerClick,
+  Users,
+  TrendingUp,
 } from "lucide-react"
 
 interface ShortenedLink {
@@ -36,6 +38,7 @@ interface ShortenedLink {
   clicks: number
   bot_clicks: number
   miniapp_clicks: number
+  destination_clicks: number
   is_active: boolean
   created_at: string
 }
@@ -551,19 +554,50 @@ export default function LinkShortenerPage() {
                 </div>
               </div>
 
-              {/* Stats */}
-              <div className="flex items-center gap-4 pt-1 border-t border-border/30">
-                <div className="flex items-center gap-1">
-                  <BarChart3 className="w-3 h-3 text-muted-foreground" />
-                  <span className="text-[10px] text-muted-foreground">Total: {link.clicks ?? 0}</span>
+              {/* Stats — Views vs Destination Clicks */}
+              <div className="pt-1 border-t border-border/30 space-y-2">
+                {/* Row 1 — Views breakdown */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="p-1.5 bg-muted/20 rounded-sm text-center">
+                    <div className="flex items-center justify-center gap-1 mb-0.5">
+                      <Users className="w-3 h-3 text-blue-400" />
+                      <span className="text-[9px] text-muted-foreground uppercase tracking-wide">Total Views</span>
+                    </div>
+                    <p className="text-xs font-bold text-foreground">{(link.clicks ?? 0).toLocaleString()}</p>
+                  </div>
+                  <div className="p-1.5 bg-muted/20 rounded-sm text-center">
+                    <div className="flex items-center justify-center gap-1 mb-0.5">
+                      <Bot className="w-3 h-3 text-violet-400" />
+                      <span className="text-[9px] text-muted-foreground uppercase tracking-wide">Bot</span>
+                    </div>
+                    <p className="text-xs font-bold text-foreground">{(link.bot_clicks ?? 0).toLocaleString()}</p>
+                  </div>
+                  <div className="p-1.5 bg-muted/20 rounded-sm text-center">
+                    <div className="flex items-center justify-center gap-1 mb-0.5">
+                      <Smartphone className="w-3 h-3 text-cyan-400" />
+                      <span className="text-[9px] text-muted-foreground uppercase tracking-wide">App</span>
+                    </div>
+                    <p className="text-xs font-bold text-foreground">{(link.miniapp_clicks ?? 0).toLocaleString()}</p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <Bot className="w-3 h-3 text-muted-foreground" />
-                  <span className="text-[10px] text-muted-foreground">Bot: {link.bot_clicks ?? 0}</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <Smartphone className="w-3 h-3 text-muted-foreground" />
-                  <span className="text-[10px] text-muted-foreground">App: {link.miniapp_clicks ?? 0}</span>
+
+                {/* Row 2 — Destination clicks + conversion */}
+                <div className="flex items-center gap-2 p-2 bg-green-500/5 border border-green-500/20 rounded-sm">
+                  <MousePointerClick className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />
+                  <div className="flex-1">
+                    <span className="text-[10px] text-muted-foreground">Reached Destination</span>
+                    <span className="ml-2 text-xs font-bold text-green-400">
+                      {(link.destination_clicks ?? 0).toLocaleString()}
+                    </span>
+                  </div>
+                  {(link.clicks ?? 0) > 0 && (
+                    <div className="flex items-center gap-1 flex-shrink-0">
+                      <TrendingUp className="w-3 h-3 text-green-400" />
+                      <span className="text-[10px] font-semibold text-green-400">
+                        {Math.round(((link.destination_clicks ?? 0) / (link.clicks ?? 1)) * 100)}% CTR
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             </motion.div>

@@ -61,22 +61,26 @@ export async function POST(
 
   // Fire all counters in parallel — don't block response on failures
   await Promise.all([
-    // 1. Increment existing click counters on shortened_links
-    clickType === "bot"
-      ? supabase.rpc("increment_bot_clicks",      { link_id: link.id })
-      : clickType === "miniapp"
-        ? supabase.rpc("increment_miniapp_clicks", { link_id: link.id })
-        : supabase.rpc("increment_link_clicks",    { link_id: link.id }),
+    // 1. Increment view counters on shortened_links
+    clickType === "destination"
+      ? supabase.rpc("record_destination_click", { p_link_id: link.id })
+      : clickType === "bot"
+        ? supabase.rpc("increment_bot_clicks",      { link_id: link.id })
+        : clickType === "miniapp"
+          ? supabase.rpc("increment_miniapp_clicks", { link_id: link.id })
+          : supabase.rpc("increment_link_clicks",    { link_id: link.id }),
 
-    // 2. Record view in link_views table (day-wise)
-    supabase.rpc("record_link_view", { p_link_id: link.id, p_type: clickType }),
+    // 2. Record page view in link_views table (day-wise) — skip for destination type (handled inside RPC)
+    clickType !== "destination"
+      ? supabase.rpc("record_link_view", { p_link_id: link.id, p_type: clickType })
+      : Promise.resolve(),
 
-    // 3. Upsert daily_stats for dashboard graph (if link has a user_id)
-    link.user_id
+    // 3. Upsert daily_stats for dashboard graph
+    link.user_id && clickType !== "destination"
       ? supabase.rpc("upsert_daily_stats", {
           p_user_id: link.user_id,
           p_views:   1,
-          p_revenue: 0,   // revenue recalculated on dashboard from CPM
+          p_revenue: 0,
         })
       : Promise.resolve(),
   ])

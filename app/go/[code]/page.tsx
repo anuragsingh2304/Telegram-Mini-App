@@ -96,20 +96,18 @@ export default function RedirectPage() {
     const url = linkData.destination_url
     const isTelegramUrl = /^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(url)
 
-    console.log("[v0] handleContinue called", { url, isTelegramUrl })
+    // Record destination click — fire and forget, don't await
+    supabase.rpc("record_destination_click", { p_link_id: linkData.id }).catch(() => {})
 
     // For Telegram URLs — use native anchor click (Telegram intercepts t.me links)
     // For external URLs — try openLink SDK method first, fallback to anchor
     if (isTelegramUrl) {
-      console.log("[v0] Using native anchor for Telegram URL")
       linkRef.current?.click()
     } else {
       const tg = window.Telegram?.WebApp
       if (tg?.openLink) {
-        console.log("[v0] Using tg.openLink for external URL")
         tg.openLink(url, { try_instant_view: false })
       } else {
-        console.log("[v0] Fallback to anchor click")
         linkRef.current?.click()
       }
     }
