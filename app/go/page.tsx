@@ -142,7 +142,6 @@ function GoPageContent() {
       setTimeout(() => setRedirecting(false), 1000)
     }
   }
-  }
 
   if (loading || !adsChecked) return <RedirectSkeleton />
   if (error || !linkData)     return <RedirectError message={error ?? "Link unavailable"} />
