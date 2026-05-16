@@ -98,7 +98,7 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
   if (!webAppUrl && botData.webhook_url) {
     try {
       const origin = new URL(botData.webhook_url).origin
-      webAppUrl = origin + "/watch"
+      webAppUrl = origin  // Root "/" is the mini app entry point
     } catch {}
   }
 
@@ -458,11 +458,11 @@ export async function POST(req: Request) {
             .maybeSingle()
 
           if (botRaw?.web_app_url) {
-            // Strip any path from web_app_url to get origin
-            try { webAppUrl = new URL(botRaw.web_app_url).origin + "/go/" + shortCode } catch {}
+            // Use root origin with go_ prefix — root page routes to link shortener
+            try { webAppUrl = new URL(botRaw.web_app_url).origin + "/?startapp=go_" + shortCode } catch {}
           }
           if (!webAppUrl && botRaw?.webhook_url) {
-            try { webAppUrl = new URL(botRaw.webhook_url).origin + "/go/" + shortCode } catch {}
+            try { webAppUrl = new URL(botRaw.webhook_url).origin + "/?startapp=go_" + shortCode } catch {}
           }
 
           // Send custom message with inline web_app button
@@ -605,9 +605,9 @@ export async function POST(req: Request) {
             if (hasStream && sessionId) {
               const webAppBase = config.web_app_url || config.mini_app_url
               if (webAppBase) {
-                // Strip any trailing /watch or / so we always get a clean origin
-                const origin = webAppBase.replace(/\/watch\/?$/, "").replace(/\/$/, "")
-                const watchUrl = origin + "/watch?startapp=" + sessionId
+                // Always use clean origin — entry point is root "/"
+                const origin = new URL(webAppBase).origin
+                const watchUrl = origin + "/?startapp=" + sessionId
                 if (config.web_app_url) {
                   keyboard.push([{ text: "Watch", web_app: { url: watchUrl } }])
                 } else {
@@ -619,7 +619,7 @@ export async function POST(req: Request) {
             // ── Download button — always shown when download link exists ──────
             if (hasDownload) {
               if (config.web_app_url && sessionId) {
-                const origin = config.web_app_url.replace(/\/watch\/?$/, "").replace(/\/$/, "")
+                const origin = new URL(config.web_app_url).origin
                 const dlUrl = origin + "/download?startapp=" + sessionId
                 keyboard.push([{ text: "Download", web_app: { url: dlUrl } }])
               } else {

@@ -66,11 +66,6 @@ export default function LinkShortenerPage() {
 
   const supabase = createClient()
 
-  // Get bot username and app URL from env or defaults
-  const BOT_USERNAME = process.env.NEXT_PUBLIC_BOT_USERNAME || "YKiLinkShortenerbot"
-  const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://v0-telegram-mini-app-ui-wine.vercel.app"
-  const MINI_APP_SHORT_NAME = process.env.NEXT_PUBLIC_MINI_APP_SHORT_NAME || "Linkshi"
-
   const showToast = (type: "success" | "error", msg: string) => {
     setToast({ type, msg })
     setTimeout(() => setToast(null), 3000)
@@ -163,10 +158,39 @@ export default function LinkShortenerPage() {
     }
   }
 
-  const copyToClipboard = (text: string, type: string) => {
-    navigator.clipboard.writeText(text)
-    setCopied(type)
-    setTimeout(() => setCopied(null), 2000)
+  // Extract mini app short name from mini_app_url (e.g. https://t.me/BOT/AppName -> AppName)
+  const getMiniAppShortName = () => {
+    if (!botConfig?.mini_app_url) return ""
+    const match = botConfig.mini_app_url.match(/t\.me\/[^/]+\/([^?/]+)/)
+    return match ? match[1] : ""
+  }
+
+  // Get clean origin from web_app_url or current window
+  const getAppOrigin = () => {
+    if (botConfig?.web_app_url) {
+      try { return new URL(botConfig.web_app_url).origin } catch {}
+    }
+    return typeof window !== "undefined" ? window.location.origin : ""
+  }
+
+  // Bot deep link: opens bot chat, bot sends custom message with web_app button
+  const getBotUrl = (short_code: string) => {
+    if (!botConfig?.bot_username) return "— configure bot settings first —"
+    return `https://t.me/${botConfig.bot_username}?start=link_${short_code}`
+  }
+
+  // Mini app direct URL: opens mini app with go_ prefix so root page routes correctly
+  const getMiniAppUrl = (short_code: string) => {
+    const shortName = getMiniAppShortName()
+    if (!botConfig?.bot_username || !shortName) return "— configure mini app URL in bot settings —"
+    return `https://t.me/${botConfig.bot_username}/${shortName}?startapp=go_${short_code}`
+  }
+
+  // Direct web URL: works in browser without Telegram
+  const getDirectUrl = (short_code: string) => {
+    const origin = getAppOrigin()
+    if (!origin) return "— configure web app URL in bot settings —"
+    return `${origin}/go/${short_code}`
   }
 
   const getBotUrl = (short_code: string) =>
