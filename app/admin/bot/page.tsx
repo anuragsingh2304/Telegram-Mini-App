@@ -75,7 +75,7 @@ export default function BotSettingsPage() {
         : data.webhook_url
       // Auto-fill web_app_url from current origin if not set
       const autoWebAppUrl = (!data.web_app_url && typeof window !== "undefined")
-        ? `${window.location.origin}/watch`
+        ? `${window.location.origin}`
         : (data.web_app_url ?? "")
       setSettings({ ...data, webhook_url: correctedUrl, web_app_url: autoWebAppUrl })
 
@@ -453,7 +453,7 @@ export default function BotSettingsPage() {
                 type="url"
                 value={settings.web_app_url}
                 onChange={(e) => setSettings({ ...settings, web_app_url: e.target.value })}
-                placeholder="https://yourapp.vercel.app/watch"
+                placeholder="https://yourapp.vercel.app"
                 className="w-full h-8 pl-8 pr-10 text-xs bg-background border border-border/50 rounded-sm focus:outline-none focus:border-primary/50 text-foreground placeholder:text-muted-foreground"
               />
               {settings.web_app_url && (
@@ -470,9 +470,8 @@ export default function BotSettingsPage() {
             <div className="mt-1 p-2 bg-amber-500/5 border border-amber-500/20 rounded-sm">
               <p className="text-[10px] text-amber-400 font-medium">Required for Watch button to work</p>
               <p className="text-[10px] text-muted-foreground mt-0.5">
-                This must be your actual Vercel deployment URL ending in <span className="text-primary font-mono">/watch</span>.
-                Telegram uses this to inject the video session ID into the mini app.
-                Example: <span className="text-primary font-mono">https://yourapp.vercel.app/watch</span>
+                Enter your Vercel deployment domain — no path needed.
+                Example: <span className="text-primary font-mono">https://yourapp.vercel.app</span>
               </p>
             </div>
           </SettingsField>
