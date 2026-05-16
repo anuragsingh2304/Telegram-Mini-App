@@ -96,11 +96,14 @@ export default function RedirectPage() {
     const url = linkData.destination_url
     const isTelegramUrl = /^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(url)
 
-    // Record destination click — fire and forget, don't await
-    supabase.rpc("record_destination_click", { p_link_id: linkData.id }).catch(() => {})
+    // Record destination click via server route (uses service client — bypasses RLS)
+    // Fire and forget — never block the redirect
+    fetch(`/api/links/${linkData.short_code}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "destination" }),
+    }).catch(() => {})
 
-    // For Telegram URLs — use native anchor click (Telegram intercepts t.me links)
-    // For external URLs — try openLink SDK method first, fallback to anchor
     if (isTelegramUrl) {
       linkRef.current?.click()
     } else {
