@@ -25,7 +25,9 @@ import {
   Loader2,
   CheckCircle,
   XCircle,
-  RefreshCw
+  RefreshCw,
+  DollarSign,
+  TrendingUp,
 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 
@@ -57,6 +59,8 @@ export default function SettingsPage() {
   const [plans, setPlans] = useState<PremiumPlan[]>(DEFAULT_PLANS)
   const [editingPlan, setEditingPlan] = useState<string | null>(null)
   const [premiumEnabled, setPremiumEnabled] = useState(true)
+  const [cpmRate, setCpmRate] = useState<number>(1.0)
+  const [cpmSettingsId, setCpmSettingsId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null)
@@ -78,20 +82,32 @@ export default function SettingsPage() {
       .eq("user_id", user.id)
       .maybeSingle()
 
-    if (!error && data) {
-      setSettingsId(data.id)
-      setWelcomeMessage(data.welcome_message ?? welcomeMessage)
-      setDailyLimit(data.daily_limit ?? 10)
-      setLimitMessage(data.limit_message ?? limitMessage)
-      if (data.premium_plans && Array.isArray(data.premium_plans)) {
-        setPlans(prev => prev.map(plan => {
-          const saved = data.premium_plans.find((p: { id?: string; duration?: string }) =>
-            p.id === plan.id || p.duration === plan.duration
-          )
-          return saved ? { ...plan, price: saved.price } : plan
-        }))
+      if (!error && data) {
+        setSettingsId(data.id)
+        setWelcomeMessage(data.welcome_message ?? welcomeMessage)
+        setDailyLimit(data.daily_limit ?? 10)
+        setLimitMessage(data.limit_message ?? limitMessage)
+        if (data.premium_plans && Array.isArray(data.premium_plans)) {
+          setPlans(prev => prev.map(plan => {
+            const saved = data.premium_plans.find((p: { id?: string; duration?: string }) =>
+              p.id === plan.id || p.duration === plan.duration
+            )
+            return saved ? { ...plan, price: saved.price } : plan
+          }))
+        }
       }
-    }
+
+      // Load CPM settings
+      const { data: cpmData } = await supabase
+        .from("cpm_settings")
+        .select("id, cpm_rate")
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (cpmData) {
+        setCpmRate(Number(cpmData.cpm_rate) ?? 1.0)
+        setCpmSettingsId(cpmData.id)
+      }
     setLoading(false)
   }, [supabase])
 
@@ -121,7 +137,17 @@ export default function SettingsPage() {
 
     setSaving(false)
     if (error) showToast("error", "Failed to save settings.")
-    else showToast("success", "Settings saved successfully.")
+    else {
+      // Save CPM settings
+      const cpmPayload = { cpm_rate: cpmRate, user_id: user.id, updated_at: new Date().toISOString() }
+      if (cpmSettingsId) {
+        await supabase.from("cpm_settings").update(cpmPayload).eq("id", cpmSettingsId)
+      } else {
+        const { data: newCpm } = await supabase.from("cpm_settings").insert(cpmPayload).select().single()
+        if (newCpm) setCpmSettingsId(newCpm.id)
+      }
+      showToast("success", "Settings saved successfully.")
+    }
   }
 
   const updatePlanPrice = (id: string, price: number) => {
@@ -366,6 +392,51 @@ export default function SettingsPage() {
                   </motion.div>
                 )}
               </AnimatePresence>
+            </SettingsCard>
+          </motion.div>
+
+          {/* CPM Settings */}
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }}>
+            <SettingsCard
+              title="Revenue CPM Settings"
+              description="Set your CPM rate to calculate dashboard revenue from views"
+              icon={<DollarSign className="w-4 h-4 text-green-400" />}
+            >
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[10px] text-muted-foreground mb-1 block">CPM Rate ($ per 1,000 views)</label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">$</span>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      max="100"
+                      value={cpmRate}
+                      onChange={(e) => setCpmRate(parseFloat(e.target.value) || 0.01)}
+                      className="h-8 text-xs bg-background border-border/50 w-28"
+                    />
+                    <span className="text-xs text-muted-foreground">per 1,000 views</span>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    At this rate, 10,000 views = <span className="text-green-400 font-medium">${(cpmRate * 10).toFixed(2)}</span> revenue
+                  </p>
+                </div>
+                <div className="p-2 bg-green-500/5 border border-green-500/20 rounded-sm">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <TrendingUp className="w-3 h-3 text-green-400" />
+                    <span className="text-[10px] font-medium text-green-400">Revenue Preview</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    {[1000, 10000, 100000].map(views => (
+                      <div key={views} className="p-1.5 bg-background rounded-sm">
+                        <p className="text-[9px] text-muted-foreground">{views.toLocaleString()} views</p>
+                        <p className="text-[10px] font-bold text-foreground">${(cpmRate * views / 1000).toFixed(2)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </SettingsCard>
           </motion.div>
 

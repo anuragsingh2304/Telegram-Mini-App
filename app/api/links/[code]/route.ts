@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server"
+import { createClient, createServiceClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
 
 export const dynamic = "force-dynamic"
@@ -45,12 +45,13 @@ export async function POST(
     return NextResponse.json({ error: "Missing code" }, { status: 400 })
   }
 
-  const supabase = await createClient()
+  // Use service client so RLS doesn't block the write RPCs
+  const supabase = createServiceClient()
 
-  // First get the link ID
+  // Get the link
   const { data: link } = await supabase
     .from("shortened_links")
-    .select("id")
+    .select("id, user_id")
     .eq("short_code", code)
     .single()
 
@@ -58,14 +59,27 @@ export async function POST(
     return NextResponse.json({ error: "Link not found" }, { status: 404 })
   }
 
-  // Call appropriate RPC function based on click type
-  if (clickType === "bot") {
-    await supabase.rpc("increment_bot_clicks", { link_id: link.id })
-  } else if (clickType === "miniapp") {
-    await supabase.rpc("increment_miniapp_clicks", { link_id: link.id })
-  } else {
-    await supabase.rpc("increment_link_clicks", { link_id: link.id })
-  }
+  // Fire all counters in parallel — don't block response on failures
+  await Promise.all([
+    // 1. Increment existing click counters on shortened_links
+    clickType === "bot"
+      ? supabase.rpc("increment_bot_clicks",      { link_id: link.id })
+      : clickType === "miniapp"
+        ? supabase.rpc("increment_miniapp_clicks", { link_id: link.id })
+        : supabase.rpc("increment_link_clicks",    { link_id: link.id }),
+
+    // 2. Record view in link_views table (day-wise)
+    supabase.rpc("record_link_view", { p_link_id: link.id, p_type: clickType }),
+
+    // 3. Upsert daily_stats for dashboard graph (if link has a user_id)
+    link.user_id
+      ? supabase.rpc("upsert_daily_stats", {
+          p_user_id: link.user_id,
+          p_views:   1,
+          p_revenue: 0,   // revenue recalculated on dashboard from CPM
+        })
+      : Promise.resolve(),
+  ])
 
   return NextResponse.json({ success: true })
 }
