@@ -54,7 +54,11 @@ function pickBestQuality(map: Record<string, string>): string {
 
 // Reads startapp from ALL possible sources Telegram can inject it
 // Returns typed result so the page knows what to render
-function resolveStartParam(): { type: "link"; code: string } | { type: "video"; id: string } | null {
+function resolveStartParam():
+  | { type: "link"; code: string }
+  | { type: "video"; id: string }
+  | { type: "download"; id: string }
+  | null {
   const read = (): string | null => {
     // 1. Telegram WebApp SDK — injected after tg.ready()
     const tg = window.Telegram?.WebApp
@@ -70,11 +74,9 @@ function resolveStartParam(): { type: "link"; code: string } | { type: "video"; 
 
   const raw = read()
   if (!raw) return null
-  // go_ prefix = link shortener
-  if (raw.startsWith("go_"))   return { type: "link",  code: raw.slice(3) }
-  // link_ prefix = bot deep link for link shortener
-  if (raw.startsWith("link_")) return { type: "link",  code: raw.slice(5) }
-  // Everything else = video session ID
+  if (raw.startsWith("go_"))   return { type: "link",     code: raw.slice(3) }
+  if (raw.startsWith("link_")) return { type: "link",     code: raw.slice(5) }
+  if (raw.startsWith("dl_"))   return { type: "download", id:   raw.slice(3) }
   return { type: "video", id: raw }
 }
 
@@ -145,7 +147,7 @@ function RelatedCard({ video, onPlay }: { video: RelatedVideo; onPlay: (id: stri
 
 // ── Main component ────────────────────────────────────────────────────────────
 export default function HomePage() {
-  const [mode, setMode]         = useState<"loading" | "video" | "link">("loading")
+  const [mode, setMode]         = useState<"loading" | "video" | "link" | "download">("loading")
   const [session, setSession]   = useState<VideoSession | null>(null)
   const [linkData, setLinkData] = useState<LinkData | null>(null)
   const [loading, setLoading]   = useState(true)
@@ -213,6 +215,12 @@ export default function HomePage() {
       if (!result) return false
       if (result.type === "link") {
         loadLinkData(result.code)
+      } else if (result.type === "download") {
+        // Redirect to download page — keep session ID, dl_ prefix stripped
+        setMode("download")
+        setLoading(false)
+        // Navigate to /download with the session id
+        window.location.replace("/download?startapp=" + result.id)
       } else {
         loadVideoSession(result.id)
       }

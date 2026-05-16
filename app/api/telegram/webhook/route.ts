@@ -71,12 +71,13 @@ function getSupabase() {
 async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<{
   token: string
   welcome: string
+  bot_username: string
   mini_app_url: string
-  web_app_url: string    // actual Vercel domain URL — used in web_app buttons
+  web_app_url: string
 } | null> {
   const { data: botData } = await supabase
     .from("bot_settings")
-    .select("bot_token, mini_app_url, web_app_url, webhook_url")
+    .select("bot_token, bot_username, mini_app_url, web_app_url, webhook_url")
     .not("bot_token", "is", null)
     .neq("bot_token", "")
     .order("created_at", { ascending: false })
@@ -91,19 +92,23 @@ async function getBotConfig(supabase: ReturnType<typeof createClient>): Promise<
     .limit(1)
     .maybeSingle()
 
-  // Derive web_app_url from webhook_url if not explicitly set.
-  // webhook_url is always saved as https://<domain>/api/telegram/webhook
-  // so the app origin is just the domain part.
+  // Derive web_app_url from webhook_url if not explicitly set
   let webAppUrl = botData.web_app_url || ""
   if (!webAppUrl && botData.webhook_url) {
-    try {
-      const origin = new URL(botData.webhook_url).origin
-      webAppUrl = origin  // Root "/" is the mini app entry point
-    } catch {}
+    try { webAppUrl = new URL(botData.webhook_url).origin } catch {}
+  }
+
+  // Derive bot_username from mini_app_url if not stored directly
+  // mini_app_url format: https://t.me/BOT_USERNAME/APP_SHORT_NAME
+  let botUsername = botData.bot_username || ""
+  if (!botUsername && botData.mini_app_url) {
+    const m = botData.mini_app_url.match(/t\.me\/([^/?]+)/)
+    if (m) botUsername = m[1]
   }
 
   return {
     token:        botData.bot_token,
+    bot_username: botUsername,
     mini_app_url: botData.mini_app_url || "",
     web_app_url:  webAppUrl,
     welcome:      appData?.welcome_message || "Welcome! You have successfully started the bot.",
@@ -601,29 +606,31 @@ export async function POST(req: Request) {
               }
             }
 
-            // ── Watch button — only if a stream URL exists ────────────────────
+            // ── Watch button ─────────────────────────────────────────────────
             if (hasStream && sessionId) {
-              const webAppBase = config.web_app_url || config.mini_app_url
-              if (webAppBase) {
-                // Always use clean origin — entry point is root "/"
-                const origin = new URL(webAppBase).origin
-                const watchUrl = origin + "/?startapp=" + sessionId
-                if (config.web_app_url) {
-                  keyboard.push([{ text: "Watch", web_app: { url: watchUrl } }])
-                } else {
-                  keyboard.push([{ text: "Watch", url: watchUrl }])
-                }
+              if (config.mini_app_url) {
+                // Use t.me deep link — Telegram opens the mini app natively
+                // mini_app_url format: https://t.me/BOT/AppName
+                const tmeBase = config.mini_app_url.replace(/\/$/, "")
+                keyboard.push([{ text: "Watch", url: `${tmeBase}?startapp=${sessionId}` }])
+              } else if (config.web_app_url) {
+                // Fallback: open via web_app button using domain origin
+                const origin = new URL(config.web_app_url).origin
+                keyboard.push([{ text: "Watch", web_app: { url: `${origin}/?startapp=${sessionId}` } }])
               }
             }
 
-            // ── Download button — always shown when download link exists ──────
+            // ── Download button ──────────────────────────────────────────────
             if (hasDownload) {
-              if (config.web_app_url && sessionId) {
+              if (config.mini_app_url && sessionId) {
+                // dl_ prefix routes to download page inside mini app
+                const tmeBase = config.mini_app_url.replace(/\/$/, "")
+                keyboard.push([{ text: "Download", url: `${tmeBase}?startapp=dl_${sessionId}` }])
+              } else if (config.web_app_url && sessionId) {
                 const origin = new URL(config.web_app_url).origin
-                const dlUrl = origin + "/download?startapp=" + sessionId
-                keyboard.push([{ text: "Download", web_app: { url: dlUrl } }])
+                keyboard.push([{ text: "Download", web_app: { url: `${origin}/download?startapp=${sessionId}` } }])
               } else {
-                // Fallback: plain URL (works even without web_app_url configured)
+                // Last resort: plain download link
                 keyboard.push([{ text: "Download", url: file.normal_dlink }])
               }
             }
