@@ -10,7 +10,6 @@ import {
   Users,
   Megaphone,
   Bot,
-  Palette,
   LogOut,
   X,
   ChevronLeft,
@@ -31,7 +30,6 @@ const menuItems = [
   { icon: Bot,             label: "Bot Settings",     href: "/admin/bot" },
   { icon: Users,           label: "Telegram Users",   href: "/admin/telegram-users" },
   { icon: Settings,        label: "Settings",         href: "/admin/settings" },
-  { icon: Palette,         label: "Themes",           href: "/admin/themes" },
 ]
 
 interface AdminSidebarProps {
