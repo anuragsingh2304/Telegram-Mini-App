@@ -118,18 +118,30 @@ function GoPageContent() {
     setRedirecting(true)
     const url = linkData.destination_url
 
-    // Telegram WebApp: try_instant_view:false forces external browser
     const tg = (window as unknown as {
-      Telegram?: { WebApp?: { openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void } }
+      Telegram?: {
+        WebApp?: {
+          openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void
+          openTelegramLink?: (url: string) => void
+        }
+      }
     }).Telegram?.WebApp
 
-    if (tg?.openLink) {
+    // Telegram links (t.me, telegram.me) MUST use openTelegramLink — opens inside Telegram app
+    // Any other URL uses openLink — opens in external browser
+    const isTelegramUrl = /^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(url)
+
+    if (tg && isTelegramUrl && tg.openTelegramLink) {
+      tg.openTelegramLink(url)
+      setTimeout(() => setRedirecting(false), 1500)
+    } else if (tg?.openLink) {
       tg.openLink(url, { try_instant_view: false })
-      setTimeout(() => setRedirecting(false), 2000)
+      setTimeout(() => setRedirecting(false), 1500)
     } else {
       window.open(url, "_blank", "noopener,noreferrer")
       setTimeout(() => setRedirecting(false), 1000)
     }
+  }
   }
 
   if (loading || !adsChecked) return <RedirectSkeleton />
@@ -202,7 +214,9 @@ function GoPageContent() {
           animate={{ opacity: 1 }}
           transition={{ delay: 0.6 }}
         >
-          Opens in your browser
+          {/^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(linkData.destination_url)
+            ? "Opens inside Telegram"
+            : "Opens in your browser"}
         </motion.p>
       </motion.div>
     </div>
