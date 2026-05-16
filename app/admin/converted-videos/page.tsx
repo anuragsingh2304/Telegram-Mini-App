@@ -33,6 +33,7 @@ interface VideoSession {
   created_at: string
   chat_id?: number | null
   bot_message_ids?: number[] | null
+  views: number
 }
 
 interface Stats {
@@ -41,6 +42,7 @@ interface Stats {
   expired: number
   today_created: number
   unique_users: number
+  total_views: number
 }
 
 interface ApiResponse {
@@ -567,7 +569,7 @@ function Pagination({ page, total_pages, count, limit, onPage, onLimit }: {
 
 export default function ConvertedVideosPage() {
   const [sessions,    setSessions]    = useState<VideoSession[]>([])
-  const [stats,       setStats]       = useState<Stats>({ total: 0, active: 0, expired: 0, today_created: 0, unique_users: 0 })
+  const [stats, setStats] = useState<Stats>({ total: 0, active: 0, expired: 0, today_created: 0, unique_users: 0, total_views: 0 })
   const [loading,     setLoading]     = useState(true)
   const [search,      setSearch]      = useState("")
   const [debouncedSearch, setDebouncedSearch] = useState("")
@@ -721,6 +723,7 @@ export default function ConvertedVideosPage() {
           { label: "Active",         value: stats.active,        icon: CheckCircle2, color: "text-green-400" },
           { label: "Today Created",  value: stats.today_created, icon: Clock,        color: "text-yellow-400" },
           { label: "Unique Users",   value: stats.unique_users,  icon: Users,        color: "text-cyan-400" },
+          { label: "Total Views",    value: stats.total_views,   icon: Play,         color: "text-violet-400" },
         ].map(stat => (
           <div key={stat.label} className="p-2 bg-card border border-border/50 rounded-sm flex items-center gap-2">
             <stat.icon className={`w-4 h-4 flex-shrink-0 ${stat.color}`} />
@@ -851,6 +854,7 @@ export default function ConvertedVideosPage() {
                   <th className="text-left p-2 font-medium text-muted-foreground">Video</th>
                   <SortTh label="User ID"  field="user_telegram_id" sort={sort} dir={dir} onSort={handleSort} className="hidden sm:table-cell" />
                   <SortTh label="Quality"  field="size"             sort={sort} dir={dir} onSort={handleSort} className="hidden md:table-cell" />
+                  <th className="text-left p-2 font-medium text-muted-foreground hidden sm:table-cell">Views</th>
                   <SortTh label="Expires"  field="expires_at"       sort={sort} dir={dir} onSort={handleSort} className="hidden md:table-cell" />
                   <SortTh label="Created"  field="created_at"       sort={sort} dir={dir} onSort={handleSort} className="hidden lg:table-cell" />
                   <th className="w-10 p-2" />
@@ -899,6 +903,12 @@ export default function ConvertedVideosPage() {
                         <div className="flex flex-col gap-0.5">
                           {s.quality && <span className="text-[10px] text-foreground font-medium">{s.quality}</span>}
                           {s.size    && <span className="text-[10px] text-muted-foreground flex items-center gap-0.5"><HardDrive className="w-2.5 h-2.5" />{s.size}</span>}
+                        </div>
+                      </td>
+                      <td className="p-2 hidden sm:table-cell">
+                        <div className="flex items-center gap-1">
+                          <Play className="w-3 h-3 text-violet-400" />
+                          <span className="text-[11px] font-medium text-foreground">{(s.views ?? 0).toLocaleString()}</span>
                         </div>
                       </td>
                       <td className="p-2 hidden md:table-cell">

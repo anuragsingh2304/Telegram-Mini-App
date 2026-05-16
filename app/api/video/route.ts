@@ -7,7 +7,19 @@ function getSupabase() {
   return createClient(url, key, { auth: { persistSession: false } })
 }
 
-// ── GET /api/video?id=<session_id> ────────────────────────────────────────────
+// ── POST /api/video?id=<session_id> — record a view ──────────────────────────
+// Called by the watch page once per session load (fire-and-forget with keepalive).
+// Uses service role so RLS never blocks the increment.
+export async function POST(req: NextRequest) {
+  const id = req.nextUrl.searchParams.get("id")?.trim()
+  if (!id || !/^[A-Za-z0-9_-]{6,32}$/.test(id)) {
+    return Response.json({ ok: false }, { status: 400 })
+  }
+
+  const supabase = getSupabase()
+  await supabase.rpc("increment_video_views", { p_session_id: id })
+  return Response.json({ ok: true })
+}
 export async function GET(req: NextRequest) {
   const id = req.nextUrl.searchParams.get("id")?.trim()
 

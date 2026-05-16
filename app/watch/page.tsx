@@ -178,6 +178,16 @@ export default function WatchPage() {
         const hasMap = s.all_stream_urls && Object.keys(s.all_stream_urls).length > 0
         setActiveQ(hasMap ? pickBestQuality(s.all_stream_urls) : (s.quality ?? ""))
         setMode("video")
+
+        // Record view via POST — use sendBeacon for reliability (survives navigation)
+        // keepalive fetch as fallback
+        const viewUrl = `/api/video?id=${encodeURIComponent(sessionId)}`
+        const sent = navigator.sendBeacon
+          ? navigator.sendBeacon(viewUrl, new Blob(["{}"], { type: "application/json" }))
+          : false
+        if (!sent) {
+          fetch(viewUrl, { method: "POST", keepalive: true }).catch(() => {})
+        }
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false))
@@ -407,7 +417,7 @@ export default function WatchPage() {
           <h2 className="text-white/40 text-[10px] uppercase tracking-widest mb-3">More Videos</h2>
           <div className="grid grid-cols-2 gap-x-2 gap-y-4">
             {session.related.map((v) => (
-              <RelatedCard key={v.id} video={v} onPlay={loadSession} />
+              <RelatedCard key={v.id} video={v} onPlay={loadVideoSession} />
             ))}
           </div>
         </div>
