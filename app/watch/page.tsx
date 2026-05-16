@@ -7,7 +7,6 @@
 import { useEffect, useState } from "react"
 import { HlsPlayer } from "@/components/hls-player"
 import { AlertCircle, ArrowLeft, Film, Clock, HardDrive, ExternalLink, Loader2 } from "lucide-react"
-import { openUrl } from "@/lib/tg-open"
 import { useAds } from "@/hooks/use-ads"
 import { AdGate } from "@/components/ad-gate"
 import { createClient } from "@/lib/supabase/client"
@@ -238,8 +237,17 @@ export default function WatchPage() {
   const handleLinkContinue = () => {
     if (!linkData) return
     setRedirecting(true)
-    openUrl(linkData.destination_url)
-    setTimeout(() => setRedirecting(false), 2000)
+    const url = linkData.destination_url
+    const tg = (window as unknown as {
+      Telegram?: { WebApp?: { openLink?: (url: string, opts?: { try_instant_view?: boolean }) => void } }
+    }).Telegram?.WebApp
+    if (tg?.openLink) {
+      tg.openLink(url, { try_instant_view: false })
+      setTimeout(() => setRedirecting(false), 2000)
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer")
+      setTimeout(() => setRedirecting(false), 1000)
+    }
   }
 
   // ── Loading ──────────────────────────────────────────────────────────────────
