@@ -678,3 +678,128 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+
+-- ===========================================================================
+-- 18. PENDING TELEGRAM DELETIONS
+--     Messages queued for deletion via external API (Telegram).
+--     Populated by pg_cron, processed by Vercel cron.
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS public.pending_telegram_deletions (
+  id             bigint      PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+  chat_id        bigint      NOT NULL,
+  message_id     bigint      NOT NULL,
+  source_type    text        NOT NULL,  -- 'link' or 'video'
+  source_id      text,                   -- short_code or session_id
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  processed_at   timestamptz,
+  status         text        NOT NULL DEFAULT 'pending'  -- 'pending', 'processed', 'failed'
+);
+
+CREATE INDEX IF NOT EXISTS idx_pending_deletions_status ON public.pending_telegram_deletions (status, created_at);
+
+ALTER TABLE public.pending_telegram_deletions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY IF NOT EXISTS "pending_deletions_all" ON public.pending_telegram_deletions
+  FOR ALL USING (true) WITH CHECK (true);
+
+
+-- ===========================================================================
+-- AUTO-DELETE CRON FUNCTIONS (pg_cron)
+-- ===========================================================================
+
+-- Enable pg_cron extension
+CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
+GRANT USAGE ON SCHEMA cron TO postgres;
+
+-- Process link delete queue
+CREATE OR REPLACE FUNCTION public.process_link_delete_queue()
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE
+  v_count integer := 0;
+  v_record RECORD;
+BEGIN
+  FOR v_record IN 
+    SELECT id, chat_id, bot_message_id, short_code 
+    FROM public.link_delete_queue 
+    WHERE delete_at <= now()
+    LIMIT 100
+  LOOP
+    INSERT INTO public.pending_telegram_deletions (chat_id, message_id, source_type, source_id)
+    VALUES (v_record.chat_id, v_record.bot_message_id, 'link', v_record.short_code);
+    
+    DELETE FROM public.link_delete_queue WHERE id = v_record.id;
+    v_count := v_count + 1;
+  END LOOP;
+  
+  RETURN v_count;
+END;
+$$;
+
+-- Process video session deletions
+CREATE OR REPLACE FUNCTION public.process_video_session_deletions()
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE
+  v_count integer := 0;
+  v_record RECORD;
+  v_msg_id bigint;
+BEGIN
+  FOR v_record IN 
+    SELECT id, chat_id, bot_message_ids 
+    FROM public.video_sessions 
+    WHERE expires_at <= now()
+    LIMIT 50
+  LOOP
+    IF v_record.chat_id IS NOT NULL AND v_record.bot_message_ids IS NOT NULL THEN
+      FOREACH v_msg_id IN ARRAY v_record.bot_message_ids
+      LOOP
+        INSERT INTO public.pending_telegram_deletions (chat_id, message_id, source_type, source_id)
+        VALUES (v_record.chat_id, v_msg_id, 'video', v_record.id);
+      END LOOP;
+    END IF;
+    
+    DELETE FROM public.video_sessions WHERE id = v_record.id;
+    v_count := v_count + 1;
+  END LOOP;
+  
+  RETURN v_count;
+END;
+$$;
+
+-- Cleanup old pending deletions
+CREATE OR REPLACE FUNCTION public.cleanup_old_pending_deletions()
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE
+  v_count integer;
+BEGIN
+  DELETE FROM public.pending_telegram_deletions
+  WHERE status IN ('processed', 'failed')
+    AND created_at < now() - interval '24 hours';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$$;
+
+-- Main cron function
+CREATE OR REPLACE FUNCTION public.run_auto_delete_cron()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE
+  v_links_processed integer;
+  v_videos_processed integer;
+  v_cleaned integer;
+BEGIN
+  SELECT public.process_link_delete_queue() INTO v_links_processed;
+  SELECT public.process_video_session_deletions() INTO v_videos_processed;
+  SELECT public.cleanup_old_pending_deletions() INTO v_cleaned;
+  
+  RETURN jsonb_build_object(
+    'links_queued', v_links_processed,
+    'videos_queued', v_videos_processed,
+    'cleaned_up', v_cleaned,
+    'executed_at', now()
+  );
+END;
+$$;
+
+-- Schedule cron job (runs every 5 minutes)
+-- Note: Run this manually if not exists
+-- SELECT cron.schedule('auto-delete-messages', '*/5 * * * *', 'SELECT public.run_auto_delete_cron()');

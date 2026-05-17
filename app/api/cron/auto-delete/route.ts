@@ -170,12 +170,56 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  console.log("[v0] Cron auto-delete completed:", results)
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 3. PROCESS PENDING TELEGRAM DELETIONS (from Supabase pg_cron)
+  //    These are queued by the database cron job for external API processing
+  // ═══════════════════════════════════════════════════════════════════════════
+  const { data: pendingDeletions, error: pendingError } = await supabase
+    .from("pending_telegram_deletions")
+    .select("id, chat_id, message_id, source_type, source_id")
+    .eq("status", "pending")
+    .limit(100)
+
+  let pendingProcessed = 0
+  let pendingFailed = 0
+
+  if (pendingError) {
+    console.error("[v0] Error fetching pending_telegram_deletions:", pendingError.message)
+  } else if (pendingDeletions && pendingDeletions.length > 0) {
+    console.log(`[v0] Processing ${pendingDeletions.length} pending Telegram deletions`)
+
+    for (const item of pendingDeletions) {
+      const success = await deleteMessage(token, Number(item.chat_id), Number(item.message_id))
+      
+      // Update status
+      const { error: updateError } = await supabase
+        .from("pending_telegram_deletions")
+        .update({
+          status: success ? "processed" : "failed",
+          processed_at: new Date().toISOString(),
+        })
+        .eq("id", item.id)
+
+      if (updateError) {
+        console.error("[v0] Error updating pending deletion status:", updateError.message)
+      }
+
+      if (success) {
+        pendingProcessed++
+      } else {
+        pendingFailed++
+      }
+    }
+  }
+
+  console.log("[v0] Cron auto-delete completed:", results, { pendingProcessed, pendingFailed })
 
   return NextResponse.json({
     ok: true,
     message: "Auto-delete cron completed",
     ...results,
+    pending_processed: pendingProcessed,
+    pending_failed: pendingFailed,
     processed_at: now,
   })
 }
